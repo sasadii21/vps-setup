@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  install-site.sh  |  وبلاگ فنی با nginx، TLS 1.3، HTTP/2، HTTP/3 و X25519MLKEM768
-#  نسخه ۸ (مدیریت دامنه: نصب، تغییر، حذف و تغییر ایمیل ACME)
+#  install-site.sh  |  Movie & series download site with nginx, TLS 1.3,
+#  HTTP/2, HTTP/3 and X25519MLKEM768
+#  Version 9 (domain management: install, replace, remove, ACME email change;
+#  non-interactive --auto mode; no proxy automation by design)
 # =============================================================================
 set -Eeuo pipefail
 
@@ -12,57 +14,164 @@ info() { echo "${C}➜${N} $*"; }
 ok()   { echo "${G}✔${N} $*"; }
 warn() { echo "${Y}⚠${N}  $*"; }
 die()  { echo "${R}✘ $*${N}" >&2; exit 1; }
-trap 'echo "${R}✘ خطای غیرمنتظره در خط $LINENO: $BASH_COMMAND${N}" >&2' ERR
+trap 'echo "${R}✘ Unexpected error on line $LINENO: $BASH_COMMAND${N}" >&2' ERR
 SCRIPT_SELF="$(readlink -f "$0")"
 
 usage() {
 cat <<'EOF'
-استفاده:
-  sudo bash install-site.sh                              منوی تعاملی
-  sudo bash install-site.sh [دامنه] [گزینه‌ها]           نصب سایت
-  sudo bash install-site.sh --replace old.com new.com    تغییر دامنه
-  sudo bash install-site.sh --remove old.com             حذف کامل یک دامنه
-  sudo bash install-site.sh --update-email me@mail.com   تغییر ایمیل ACME
+Usage:
+  sudo bash install-site.sh                              Interactive menu
+  sudo bash install-site.sh [domain] [options]           Install the site
+  sudo bash install-site.sh --auto -d example.com        Non-interactive install
+  sudo bash install-site.sh --replace old.com new.com    Change domain
+  sudo bash install-site.sh --remove old.com             Remove a domain completely
+  sudo bash install-site.sh --update-email me@mail.com   Change ACME account email
 
-گزینه‌ها:
-  -d, --domain دامنه        نام دامنه (یا به‌صورت آرگومان اول)
-  -e, --email ایمیل         ایمیل برای حساب ACME (اختیاری)
-  -l, --local پورت          nginx فقط روی 127.0.0.1:پورت گوش بدهد (وقتی سرویس دیگری روی 443 است)
-      --ca نام              letsencrypt (پیش‌فرض) یا google (Google Trust Services)
-      --eab-kid شناسه       Key ID برای EAB (فقط همراه با --ca google)
-      --eab-hmac کلید       HMAC key برای EAB (فقط همراه با --ca google)
-      --no-nginx-repo       nginx رسمی (nginx.org) را برای HTTP/3 نصب نکن
-      --no-build-openssl    OpenSSL 3.5 را کامپایل نکن (حتی اگر سیستم نداشته باشد)
-      --upgrade-os          سیستم‌عامل را به LTS بعدی ارتقا بده
-      --yes-upgrade-os      تأیید خودکار ارتقا (برای اجرای غیرتعاملی)
-      --staging             گواهی آزمایشی (بدون محدودیت نرخ)
-      --force               با وجود هشدارها ادامه بده
-      --overwrite-site      فایل‌های سایت را از نو بنویس
-      --no-firewall         به فایروال دست نزن
-      --no-dryrun           تست تمدید خودکار را انجام نده
-      --remove              حذف کامل یک دامنه (nginx، گواهی و فایل‌های سایت)
-      --replace دامنه_قدیم  حذف دامنه قدیم قبل از نصب دامنه جدید (تغییر دامنه)
-      --update-email ایمیل  تغییر ایمیل حساب ACME بدون نصب مجدد
-  -h, --help                راهنما
+Options:
+  -d, --domain DOMAIN    Domain name (or as the first argument)
+  -e, --email EMAIL      Email for the ACME account (optional)
+  -l, --local PORT       nginx listens only on 127.0.0.1:PORT (when another
+                         service owns port 443, e.g. a manually run proxy)
+      --auto             Non-interactive mode: never prompt, never read stdin.
+                         DNS mismatches and the OS-upgrade confirmation fail
+                         instead of asking (use --force / --yes-upgrade-os).
+      --ca NAME          letsencrypt (default) or google (Google Trust Services)
+      --eab-kid ID       Key ID for EAB (only with --ca google)
+      --eab-hmac KEY     HMAC key for EAB (only with --ca google)
+      --no-nginx-repo    Do not install the official nginx.org nginx (HTTP/3)
+      --no-build-openssl Do not compile OpenSSL 3.5 (even if the system lacks it)
+      --upgrade-os       Upgrade the OS to the next LTS release
+      --yes-upgrade-os   Auto-confirm the upgrade (for non-interactive runs)
+      --staging          Staging certificate (no rate limits)
+      --force            Continue despite warnings
+      --overwrite-site   Rewrite the site files from scratch
+      --no-firewall      Do not touch the firewall
+      --no-dryrun        Skip the automatic-renewal test
+      --remove           Remove a domain completely (nginx, certificate, site files)
+      --replace OLD      Remove the old domain before installing the new one
+      --update-email EMAIL  Change the ACME account email without reinstalling
+  -h, --help             Show this help
 EOF
 }
 
-# ============================ محتوای سایت ====================================
-POSTS=(
-  "tls-13|امنیت|چرا TLS 1.3 را فعال کنیم؟|نگاهی کوتاه به تفاوت TLS 1.3 با نسخه‌های قدیمی و دلیل اینکه سرعت و امنیت هر دو بهتر می‌شوند."
-  "post-quantum|امنیت|کلیدهای ترکیبی پساکوانتومی در TLS|X25519MLKEM768 چیست، چرا ترکیب دو الگوریتم مهم است و از چه چیزی محافظت می‌کند."
-  "http3|شبکه|HTTP/3 و QUIC|چرا HTTP/3 روی UDP اجرا می‌شود و مرورگر چطور از وجود آن باخبر می‌شود."
-  "nginx-logs|ابزار|خواندن لاگ nginx بدون خسته شدن|چند دستور ساده برای پیدا کردن خطاها، درخواست‌های پرتکرار و کدهای وضعیت."
+# ============================ Site content ===================================
+# NOTE: the generated site is a Persian movie/series download site. All
+# posters are self-made stylised placeholders (CSS gradients + inline SVG +
+# title text). No copyrighted images are downloaded and no media files are
+# served. Titles are plain text. Download buttons lead to per-title download
+# pages that list qualities; quality pages show file details and the direct
+# link as text only.
+
+# Genres: slug|Persian name
+GENRES=(
+  "action|اکشن"
+  "drama|درام"
+  "comedy|کمدی"
+  "horror|ترسناک"
+  "scifi|علمی‌تخیلی"
+  "animation|انیمیشن"
+  "crime|جنایی"
+  "adventure|ماجراجویی"
+  "fantasy|فانتزی"
 )
 
-cards() {
-  local i=0 p slug tag ttl dsc
-  for p in "${POSTS[@]}"; do
-    if [ "$1" -gt 0 ] && [ "$i" -ge "$1" ]; then break; fi
-    IFS='|' read -r slug tag ttl dsc <<< "$p"
-    printf '<a class="card" href="/blog/%s"><span class="tag">%s</span><h3>%s</h3><p>%s</p><span class="more">ادامه مطلب ←</span></a>\n' "$slug" "$tag" "$ttl" "$dsc"
-    i=$((i + 1))
+# Titles: slug|Persian title|English title|kind|year (display)|genre slug|
+#         duration|rating|director|synopsis|quality|sort year (Gregorian)
+TITLES=(
+  "separation|جدایی نادر از سیمین|A Separation|movie|۱۳۹۰|drama|۱۲۳ دقیقه|8.3|اصغر فرهادی|زوجی در آستانه جدایی بر سر مهاجرت و نگهداری از پدر بیمار، درگیر ماجرایی می‌شوند که زندگی چند خانواده را به هم گره می‌زند.|BluRay 1080p|2011"
+  "forushande|فروشنده|The Salesman|movie|۱۳۹۵|drama|۱۲۵ دقیقه|7.8|اصغر فرهادی|زوجی جوان پس از جابه‌جایی به خانه‌ای جدید، با حادثه‌ای روبه‌رو می‌شوند که رابطه‌شان را زیر و رو می‌کند.|BluRay 1080p|2016"
+  "metri|متری شیش و نیم|Just 6.5|movie|۱۳۹۷|crime|۱۳۱ دقیقه|7.9|سعید روستایی|پلیس مبارزه با مواد مخدر در تعقیب یک قاچاقچی بزرگ است و در این مسیر با لایه‌های پنهان شهر روبه‌رو می‌شود.|BluRay 1080p|2018"
+  "ghahreman|قهرمان|A Hero|movie|۱۴۰۰|drama|۱۲۷ دقیقه|7.5|اصغر فرهادی|مردی که برای مرخصی کوتاه از زندان بیرون آمده، با پیدا کردن یک کیف پول تصمیمی می‌گیرد که زندگی‌اش را عوض می‌کند.|BluRay 1080p|2021"
+  "shawshank|رستگاری در شاوشنک|The Shawshank Redemption|movie|1994|drama|۱۴۲ دقیقه|9.3|فرانک دارابونت|بانکداری که به ناحق به زندان افتاده، در طول بیست سال با امید و صبر، راهی برای آزادی پیدا می‌کند.|BluRay 1080p|1994"
+  "inception|تلقین|Inception|movie|2010|scifi|۱۴۸ دقیقه|8.8|کریستوفر نولان|دزدی که به خواب دیگران نفوذ می‌کند، مأموریتی غیرممکن می‌گیرد: کاشتن یک ایده در ذهن یک نفر.|BluRay 1080p|2010"
+  "interstellar|میان‌ستاره‌ای|Interstellar|movie|2014|scifi|۱۶۹ دقیقه|8.7|کریستوفر نولان|گروهی از فضانوردان از یک کرم‌چاله می‌گذرند تا برای بشریت در حال نابودی، خانه‌ای تازه پیدا کنند.|BluRay 1080p|2014"
+  "dark-knight|شوالیه تاریکی|The Dark Knight|movie|2008|action|۱۵۲ دقیقه|9.0|کریستوفر نولان|بتمن با جوکر روبه‌رو می‌شود؛ دشمنی که می‌خواهد گاتهام را به آشوب بکشد و قهرمان را به مرز شکست ببرد.|BluRay 1080p|2008"
+  "parasite|انگل|Parasite|movie|2019|crime|۱۳۲ دقیقه|8.5|بونگ جون هو|خانواده‌ای فقیر با نقشه‌ای زیرکانه وارد زندگی خانواده‌ای ثروتمند می‌شوند؛ تا وقتی که رازی قدیمی همه‌چیز را به هم می‌ریزد.|BluRay 1080p|2019"
+  "joker|جوکر|Joker|movie|2019|crime|۱۲۲ دقیقه|8.4|تاد فیلیپس|کمدینی شکست‌خورده در گاتهام، پس از سال‌ها تحقیر، آرام‌آرام به چهره‌ای بدل می‌شود که شهر را می‌لرزاند.|BluRay 1080p|2019"
+  "breaking-bad|بریکینگ بد|Breaking Bad|series|2008|crime|۵ فصل|9.5|وینس گیلیگان|معلم شیمی که سرطان گرفته، برای تأمین آینده خانواده‌اش وارد دنیای ساخت مواد مخدر می‌شود و به قدرتمندترین چهره آن بدل می‌گردد.|WEB-DL 1080p|2008"
+  "game-of-thrones|بازی تاج‌وتخت|Game of Thrones|series|2011|fantasy|۸ فصل|9.2|دیوید بنیاف و دی. بی. وایس|خاندان‌های بزرگ وستروس بر سر تخت آهنین می‌جنگند، در حالی که خطری باستانی از شمال نزدیک می‌شود.|WEB-DL 1080p|2011"
+  "money-heist|خانه کاغذی|Money Heist|series|2017|crime|۵ فصل|8.2|آلکس پینا|گروهی سارق با نقشه‌ای دقیق به ضرابخانه سلطنتی اسپانیا حمله می‌کنند و بزرگ‌ترین سرقت تاریخ را رقم می‌زنند.|WEB-DL 1080p|2017"
+  "last-of-us|آخرین بازمانده|The Last of Us|series|2023|horror|۲ فصل|8.8|کریگ مازن و نیل دراکمن|بیست سال پس از فروپاشی تمدن، مردی خشن باید دختری را که شاید کلید نجات بشریت است، از دل آمریکا عبور دهد.|WEB-DL 1080p|2023"
+  "soul|روح|Soul|movie|2020|animation|۱۰۰ دقیقه|8.0|پیت داکتر|معلم موسیقی که زندگی‌اش را وقف جاز کرده، در آستانه بزرگ‌ترین اجرای عمرش حادثه‌ای برایش رخ می‌دهد و نگاهش به زندگی عوض می‌شود.|BluRay 1080p|2020"
+  "intouchables|دست‌نیافتنی‌ها|The Intouchables|movie|2011|comedy|۱۱۲ دقیقه|8.5|اولیویه ناکاش و اریک تولدانو|مرد ثروتمند و ویلچرنشینی، پرستاری از حاشیه شهر استخدام می‌کند و دوستی عجیبی میانشان شکل می‌گیرد.|BluRay 1080p|2011"
+  "dune|تلماسه|Dune|movie|2021|adventure|۱۵۵ دقیقه|8.0|دنی ویلنوو|پل آتریدس به سیاره بیابانی آراکیس می‌رود، جایی که سرنوشت او با گران‌بهاترین ماده کهکشان گره خورده است.|BluRay 1080p|2021"
+)
+
+# Persian name of a genre slug.
+genre_name() {
+  local g slug name
+  for g in "${GENRES[@]}"; do
+    IFS='|' read -r slug name <<< "$g"
+    if [ "$slug" = "$1" ]; then printf '%s' "$name"; return 0; fi
   done
+  printf '%s' "$1"
+}
+
+# Poster gradient (two hex colours) for a genre slug.
+genre_gradient() {
+  case "$1" in
+    action)    echo "#dc2626|#7f1d1d" ;;
+    drama)     echo "#2563eb|#1e3a8a" ;;
+    comedy)    echo "#d97706|#92400e" ;;
+    horror)    echo "#4b5563|#000000" ;;
+    scifi)     echo "#0891b2|#164e63" ;;
+    animation) echo "#db2777|#831843" ;;
+    crime)     echo "#57534e|#1c1917" ;;
+    adventure) echo "#16a34a|#14532d" ;;
+    fantasy)   echo "#7c3aed|#4c1d95" ;;
+    *)         echo "#334155|#0f172a" ;;
+  esac
+}
+
+# Print one title record (pipe-separated) for a slug.
+title_record() {
+  local t slug
+  for t in "${TITLES[@]}"; do
+    IFS='|' read -r slug _ <<< "$t"
+    if [ "$slug" = "$1" ]; then printf '%s' "$t"; return 0; fi
+  done
+  # Not found: print nothing, still return 0 (callers test for empty output).
+  # Returning 1 here would fire the ERR trap on an expected "not found" path.
+  return 0
+}
+
+# Slugs sorted by sort-year (newest first), one per line.
+titles_newest() {
+  local t slug _ _ _ _ _ _ _ _ _ _ sy
+  for t in "${TITLES[@]}"; do
+    IFS='|' read -r slug _ _ _ _ _ _ _ _ _ _ sy <<< "$t"
+    printf '%s|%s\n' "$sy" "$slug"
+  done | sort -t'|' -k1,1nr | cut -d'|' -f2
+}
+
+# Slugs sorted by rating (highest first), one per line.
+titles_popular() {
+  local t slug _ _ _ _ _ _ rating _ _ _
+  for t in "${TITLES[@]}"; do
+    IFS='|' read -r slug _ _ _ _ _ _ rating _ _ _ <<< "$t"
+    printf '%s|%s\n' "$rating" "$slug"
+  done | sort -t'|' -k1,1nr | cut -d'|' -f2
+}
+
+# Self-made poster placeholder: CSS gradient + inline SVG + title text.
+# No external image is used. Args: slug fa-title en-title year genre-slug [large]
+poster_html() {
+  local grad c1 c2
+  grad=$(genre_gradient "$5")
+  c1="${grad%%|*}"; c2="${grad##*|}"
+  local cls="poster"
+  if [ "${6:-}" = "large" ]; then cls="poster poster-lg"; fi
+  printf '<span class="%s" style="background:linear-gradient(135deg,%s,%s)"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="6" fill="rgba(255,255,255,.14)"/><circle cx="32" cy="32" r="13" fill="rgba(255,255,255,.22)"/><path d="M28 24l14 8-14 8z" fill="#fff"/><rect x="12" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="12" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/></svg><span class="poster-title">%s</span><span class="poster-en">%s · %s</span></span>' \
+    "$cls" "$c1" "$c2" "$2" "$3" "$4"
+}
+
+# One grid card for a title slug.
+title_card() {
+  local rec slug fa en kind year genre dur rating _ _ _
+  rec=$(title_record "$1"); [ -n "$rec" ] || return 0
+  IFS='|' read -r slug fa en kind year genre dur rating _ _ _ <<< "$rec"
+  printf '<a class="card" href="/title/%s.html">%s<span class="card-body"><strong>%s</strong><small>%s · %s · ★ %s</small><span class="kind">%s</span></span></a>\n' \
+    "$slug" "$(poster_html "$slug" "$fa" "$en" "$year" "$genre")" "$fa" "$year" "$(genre_name "$genre")" "$rating" "$([ "$kind" = series ] && echo "سریال" || echo "فیلم")"
 }
 
 layout() {
@@ -94,7 +203,7 @@ $robots
 <a class="skip" href="#main">رفتن به محتوا</a>
 <header class="site-header"><div class="wrap bar">
   <a class="brand" href="/">$DOMAIN</a>
-  <nav aria-label="منو"><a href="/blog/">نوشته‌ها</a><a href="/security">امنیت</a><a href="/about">درباره</a><a href="/contact">تماس</a></nav>
+  <nav aria-label="منو"><a href="/">خانه</a><a href="/movies/">فیلم‌ها</a><a href="/series/">سریال‌ها</a><a href="/genres/">ژانرها</a><a href="/new/">جدیدترین‌ها</a><a href="/popular/">محبوب‌ترین‌ها</a><a href="/search/">جستجو</a><a href="/about">درباره</a></nav>
 </div></header>
 <main id="main" class="wrap">
 HEAD
@@ -102,30 +211,13 @@ HEAD
     cat <<TAIL
 </main>
 <footer class="site-footer"><div class="wrap foot">
-  <span>© $(date +%Y) $DOMAIN</span>
-  <span><a href="/privacy">حریم خصوصی</a> · <a href="/feed.xml">RSS</a> · <a href="/.well-known/security.txt">security.txt</a></span>
+  <span>© $(date +%Y) $DOMAIN — دانلود فیلم و سریال با دوبله و زیرنویس فارسی</span>
+  <span><a href="/about">درباره</a> · <a href="/contact">تماس</a> · <a href="/privacy">حریم خصوصی</a> · <a href="/security">امنیت</a> · <a href="/feed.xml">RSS</a> · <a href="/sitemap.xml">نقشه سایت</a> · <a href="/.well-known/security.txt">security.txt</a></span>
 </div></footer>
 </body>
 </html>
 TAIL
   } > "$SITE_ROOT/$rel"
-}
-
-article() {
-  local slug="$1" line="" tag ttl dsc body p
-  for p in "${POSTS[@]}"; do
-    if [[ "$p" == "$slug|"* ]]; then line="$p"; fi
-  done
-  IFS='|' read -r _ tag ttl dsc <<< "$line"
-  body=$(cat)
-  layout "blog/$slug.html" "$ttl | $DOMAIN" "$dsc" "/blog/$slug" 0 <<EOF
-<article class="article">
-<p class="crumb"><a href="/blog/">نوشته‌ها</a> / $tag</p>
-<h1>$ttl</h1>
-$body
-<a class="back" href="/blog/">← بازگشت به نوشته‌ها</a>
-</article>
-EOF
 }
 
 feat() {
@@ -144,21 +236,180 @@ $(feat "TLS 1.3" 1 "فقط نسخه‌ی ۱٫۳ پذیرفته می‌شود و 
 $(feat "HTTP/2" 1 "چند درخواست هم‌زمان روی یک اتصال، با ALPN برابر h2." "")
 $(feat "X25519MLKEM768" "$PQ_OK" "تبادل کلید ترکیبی که در برابر حمله‌های کوانتومی آینده مقاوم است." "نیازمند OpenSSL نسخه‌ی ۳٫۵ یا بالاتر روی سرور.")
 $(feat "HTTP/3 (QUIC)" "$H3_OK" "پروتکل سوم HTTP روی UDP، با اعلام از طریق هدر Alt-Svc." "نیازمند nginx نسخه‌ی ۱٫۲۵ به بالا که با ماژول http_v3 ساخته شده باشد.")
+$(feat "OCSP stapling" "$OCSP_OK" "سرور پاسخ OCSP را همراه گواهی می‌فرستد تا مرورگر برای بررسی اعتبار گواهی به مرجع صدور مراجعه نکند." "در این نصب فعال نشد.")
+$(feat "محدودیت نرخ" 1 "محدودیت منصفانه‌ی درخواست از هر آی‌پی، سایت را در برابر سیل درخواست محافظت می‌کند و خواننده‌ی عادی را اذیت نمی‌کند." "")
 $(feat "گواهی معتبر" 1 "گواهی صادرشده توسط $CA_NAME با تمدید خودکار." "")
 </ul>
-<p>برای جزئیات بیشتر، یادداشت <a href="/blog/post-quantum">کلیدهای ترکیبی پساکوانتومی</a> و یادداشت <a href="/blog/http3">HTTP/3 و QUIC</a> را بخوانید.</p>
+<p>برای امنیت بیشتر، هدرهای HSTS، X-Content-Type-Options و X-Frame-Options هم فعال‌اند.</p>
 </section>
 EOF
 }
 
+# Detail page for one title.
+write_title_page() {
+  local rec slug fa en kind year genre dur rating director synopsis quality
+  rec=$(title_record "$1"); [ -n "$rec" ] || return 0
+  IFS='|' read -r slug fa en kind year genre dur rating director synopsis quality _ <<< "$rec"
+  local kind_fa="فیلم"; [ "$kind" = series ] && kind_fa="سریال"
+  local list_path="/movies/"; [ "$kind" = series ] && list_path="/series/"
+  layout "title/$slug.html" "$fa | $DOMAIN" "$synopsis" "/title/$slug.html" 0 <<EOF
+<article class="detail">
+<p class="crumb"><a href="/">خانه</a> / <a href="$list_path">$kind_fa‌ها</a> / <a href="/genre/$genre/">$(genre_name "$genre")</a></p>
+<div class="detail-top">
+$(poster_html "$slug" "$fa" "$en" "$year" "$genre" large)
+<div class="detail-info">
+<h1>$fa</h1>
+<p class="en-title">$en ($year)</p>
+<ul class="meta">
+<li><span>ژانر</span><a href="/genre/$genre/">$(genre_name "$genre")</a></li>
+<li><span>سال انتشار</span>$year</li>
+<li><span>مدت</span>$dur</li>
+<li><span>امتیاز</span>★ $rating از ۱۰</li>
+<li><span>کارگردان</span>$director</li>
+<li><span>کیفیت</span>$quality</li>
+<li><span>زبان</span>دوبله فارسی + زیرنویس فارسی</li>
+</ul>
+<p class="synopsis">$synopsis</p>
+<div class="cta"><a class="btn" href="/title/$slug-download.html">دانلود $kind_fa</a><a class="btn ghost" href="/title/$slug-download.html">مشاهده کیفیت‌ها</a></div>
+</div>
+</div>
+<section class="section">
+<div class="sec-head"><h2>پیشنهادهای مشابه</h2></div>
+<div class="cards">
+$(related_cards "$slug" "$genre")
+</div>
+</section>
+</article>
+EOF
+}
+
+# Up to 4 other titles of the same genre (fill with popular titles if needed).
+related_cards() {
+  local self="$1" genre="$2" n=0 slug rec g
+  for rec in "${TITLES[@]}"; do
+    IFS='|' read -r slug _ _ _ _ g _ _ _ _ _ <<< "$rec"
+    if [ "$slug" != "$self" ] && [ "$g" = "$genre" ]; then
+      title_card "$slug"; n=$((n + 1))
+      [ "$n" -ge 4 ] && return 0
+    fi
+  done
+  if [ "$n" -lt 4 ]; then
+    while IFS= read -r slug; do
+      if [ "$slug" != "$self" ]; then
+        rec=$(title_record "$slug"); [ -n "$rec" ] || continue
+        IFS='|' read -r _ _ _ _ _ g _ _ _ _ _ <<< "$rec"
+        [ "$g" = "$genre" ] && continue
+        title_card "$slug"; n=$((n + 1))
+        [ "$n" -ge 4 ] && break
+      fi
+    done < <(titles_popular)
+  fi
+}
+
+# Download page for one title: quality list.
+write_download_page() {
+  local rec slug fa en kind year genre dur rating _ synopsis quality
+  rec=$(title_record "$1"); [ -n "$rec" ] || return 0
+  IFS='|' read -r slug fa en kind year genre dur rating _ synopsis quality _ <<< "$rec"
+  local kind_fa="فیلم"; [ "$kind" = series ] && kind_fa="سریال"
+  local size480 size720 size1080 unit
+  if [ "$kind" = series ]; then size480="۳۰۰ مگابایت"; size720="۶۰۰ مگابایت"; size1080="۱٫۲ گیگابایت"; unit="هر قسمت";
+  else size480="۷۰۰ مگابایت"; size720="۱٫۵ گیگابایت"; size1080="۳ گیگابایت"; unit=""; fi
+  layout "title/$slug-download.html" "دانلود $fa | $DOMAIN" "دانلود $fa با کیفیت‌های 480p و 720p و 1080p، دوبله فارسی و زیرنویس فارسی." "/title/$slug-download.html" 0 <<EOF
+<section class="page">
+<p class="crumb"><a href="/">خانه</a> / <a href="/title/$slug.html">$fa</a></p>
+<h1>دانلود $fa</h1>
+<p class="lead-sm">$synopsis</p>
+<table class="dl-table">
+<thead><tr><th>کیفیت</th><th>فرمت</th><th>حجم $unit</th><th>زبان</th><th></th></tr></thead>
+<tbody>
+<tr><td><strong>480p</strong></td><td>$quality · x265</td><td>$size480</td><td>دوبله فارسی</td><td><a class="btn small" href="/title/$slug-480p.html">دانلود</a></td></tr>
+<tr><td><strong>720p</strong></td><td>$quality · x265</td><td>$size720</td><td>دوبله فارسی + زیرنویس</td><td><a class="btn small" href="/title/$slug-720p.html">دانلود</a></td></tr>
+<tr><td><strong>1080p</strong></td><td>$quality · x265</td><td>$size1080</td><td>دوبله فارسی + زیرنویس</td><td><a class="btn small" href="/title/$slug-1080p.html">دانلود</a></td></tr>
+</tbody>
+</table>
+<p class="note">همه لینک‌ها مستقیم و قابل ادامه (resume) هستند. برای پخش، از پخش‌کننده‌ای استفاده کنید که زیرنویس فارسی را پشتیبانی کند.</p>
+<p><a class="back" href="/title/$slug.html">← بازگشت به صفحه $fa</a></p>
+</section>
+EOF
+}
+
+# Per-quality page: file details + direct link shown as text (no media served).
+write_quality_page() {
+  local rec slug fa en kind year genre dur rating _ synopsis quality q size
+  rec=$(title_record "$1"); [ -n "$rec" ] || return 0
+  q="$2"
+  IFS='|' read -r slug fa en kind year genre dur rating _ synopsis quality _ <<< "$rec"
+  case "$q" in
+    480p) if [ "$kind" = series ]; then size="۳۰۰ مگابایت (هر قسمت)"; else size="۷۰۰ مگابایت"; fi ;;
+    720p) if [ "$kind" = series ]; then size="۶۰۰ مگابایت (هر قسمت)"; else size="۱٫۵ گیگابایت"; fi ;;
+    *)    if [ "$kind" = series ]; then size="۱٫۲ گیگابایت (هر قسمت)"; else size="۳ گیگابایت"; fi ;;
+  esac
+  layout "title/$slug-$q.html" "دانلود $fa $q | $DOMAIN" "دانلود مستقیم $fa با کیفیت $q، $quality." "/title/$slug-$q.html" 0 <<EOF
+<section class="page">
+<p class="crumb"><a href="/">خانه</a> / <a href="/title/$slug.html">$fa</a> / <a href="/title/$slug-download.html">دانلود</a></p>
+<h1>$fa — کیفیت $q</h1>
+<table class="dl-table">
+<tbody>
+<tr><th>نام فایل</th><td><code>$slug-$q.mkv</code></td></tr>
+<tr><th>کیفیت</th><td>$q · $quality · x265</td></tr>
+<tr><th>حجم</th><td>$size</td></tr>
+<tr><th>زبان</th><td>دوبله فارسی + زیرنویس فارسی چسبیده</td></tr>
+<tr><th>سال</th><td>$year</td></tr>
+</tbody>
+</table>
+<div class="link-box">
+<p><strong>لینک مستقیم دانلود</strong></p>
+<code>https://dl.$DOMAIN/files/$slug-$q.mkv</code>
+<p class="note">لینک مستقیم است و دانلود را می‌توان ادامه داد. اگر دانلود شروع نشد، نشانی بالا را در مرورگر باز کنید.</p>
+</div>
+<p><a class="back" href="/title/$slug-download.html">← بازگشت به کیفیت‌های $fa</a></p>
+</section>
+EOF
+}
+
+# A list page (movies / series / genre / new / popular) with a grid of cards.
+write_list_page() {
+  local rel="$1" title="$2" desc="$3" path="$4" kind="$5" slugs="$6"
+  local slug
+  {
+    echo "<section class=\"blog-head\"><h1>$title</h1><p class=\"lead\">$desc</p></section>"
+    echo '<section class="section"><div class="cards">'
+    for slug in $slugs; do title_card "$slug"; done
+    echo '</div></section>'
+  } > /tmp/list-body-$$.html
+  layout "$rel" "$title | $DOMAIN" "$desc" "$path" 0 < /tmp/list-body-$$.html
+  rm -f /tmp/list-body-$$.html
+}
+
+# Slugs of one kind (movie|series), one per line.
+titles_of_kind() {
+  local t slug _ _ kind
+  for t in "${TITLES[@]}"; do
+    IFS='|' read -r slug _ _ kind _ <<< "$t"
+    [ "$kind" = "$1" ] && printf '%s\n' "$slug"
+  done
+  return 0
+}
+
+# Slugs of one genre, one per line.
+titles_of_genre() {
+  local t slug _ _ _ _ genre
+  for t in "${TITLES[@]}"; do
+    IFS='|' read -r slug _ _ _ _ genre _ <<< "$t"
+    [ "$genre" = "$1" ] && printf '%s\n' "$slug"
+  done
+  return 0
+}
+
 write_site() {
-  info "ساخت سایت در $SITE_ROOT"
-  mkdir -p "$SITE_ROOT"/{fonts,assets,blog,.well-known}
+  info "Building the site in $SITE_ROOT"
+  mkdir -p "$SITE_ROOT"/{fonts,assets,title,genre,movies,series,genres,new,popular,search,.well-known}
 
   local font_url="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn[wght].woff2"
   local font="$SITE_ROOT/fonts/vazirmatn.woff2"
   if ! curl -fsSgL --max-time 30 -o "$font" "$font_url" || [ "$(stat -c%s "$font" 2>/dev/null || echo 0)" -lt 10000 ]; then
-    rm -f "$font"; warn "دانلود فونت ناموفق بود؛ از فونت سیستم استفاده می‌شود."
+    rm -f "$font"; warn "Font download failed; falling back to system fonts."
   fi
 
   cat > "$SITE_ROOT/assets/style.css" <<'CSS'
@@ -178,38 +429,54 @@ body{font-family:"Vazirmatn",Tahoma,sans-serif;background:var(--bg);color:var(--
 a{color:inherit;text-decoration:none;transition:color .2s}
 a:hover{color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
-.wrap{width:100%;max-width:1040px;margin-inline:auto;padding-inline:24px}
+.wrap{width:100%;max-width:1080px;margin-inline:auto;padding-inline:24px}
 main{flex:1;padding-bottom:72px}
 .skip{position:absolute;inset-inline-start:-999px;top:0}
 .skip:focus{inset-inline-start:16px;top:12px;background:var(--surface);padding:8px 12px;border-radius:8px;z-index:9}
 .site-header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-block:16px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-block:14px}
 .brand{font-weight:800;font-size:1.1rem;direction:ltr;display:inline-flex;align-items:center;gap:10px}
 .brand::before{content:"";width:12px;height:12px;border-radius:4px;background:var(--accent)}
-nav{display:flex;gap:22px;font-size:.95rem;color:var(--muted)}
-.hero{padding-block:72px 48px}
+nav{display:flex;gap:18px;font-size:.93rem;color:var(--muted);flex-wrap:wrap}
+nav a:hover{color:var(--accent)}
+.search-box{display:flex;gap:8px;margin-top:20px}
+.search-box input{flex:1;padding:11px 16px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:1rem}
+.search-box button{padding:11px 22px;border-radius:999px;border:0;background:var(--brand);color:var(--brand-ink);font-weight:700;font-family:inherit;cursor:pointer}
+.hero{padding-block:56px 32px}
 .eyebrow{display:inline-block;font-size:.85rem;color:var(--brand);background:var(--soft);border:1px solid var(--line);padding:2px 14px;border-radius:999px;margin-bottom:18px}
-.hero h1{font-size:clamp(1.9rem,5vw,3.2rem);font-weight:800;line-height:1.5;max-width:20ch}
-.lead{margin-top:14px;color:var(--muted);max-width:56ch;font-size:1.05rem}
-.status{display:inline-flex;gap:10px;align-items:center;margin-top:24px;font-size:.9rem;color:var(--muted);direction:ltr}
+.hero h1{font-size:clamp(1.9rem,5vw,3rem);font-weight:800;line-height:1.5;max-width:22ch}
+.lead{margin-top:14px;color:var(--muted);max-width:60ch;font-size:1.05rem}
+.lead-sm{color:var(--muted);max-width:70ch}
+.feature{display:grid;grid-template-columns:220px 1fr;gap:28px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow);margin-top:28px}
+.feature h2{font-size:1.4rem;font-weight:800;line-height:1.6}
+.feature .en-title{color:var(--muted);direction:ltr;text-align:right}
+.status{display:inline-flex;gap:10px;align-items:center;margin-top:16px;font-size:.9rem;color:var(--muted);direction:ltr}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 22%,transparent)}
-.cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
 .btn{display:inline-flex;align-items:center;padding:11px 22px;border-radius:999px;background:var(--brand);color:var(--brand-ink);font-weight:700;font-size:.95rem}
 .btn:hover{color:var(--brand-ink);filter:brightness(1.08)}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
 .btn.ghost:hover{color:var(--accent);border-color:var(--accent)}
-.section{padding-block:40px}
+.btn.small{padding:7px 18px;font-size:.88rem}
+.section{padding-block:36px}
 .sec-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:20px;gap:12px}
 h2{font-size:1.3rem;font-weight:800}
 .sec-head a{color:var(--muted);font-size:.95rem}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
-.card{display:flex;flex-direction:column;align-items:flex-start;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow);transition:transform .2s,border-color .2s}
+.chips{display:flex;gap:10px;flex-wrap:wrap}
+.chip{padding:6px 16px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:.9rem}
+.chip:hover{border-color:var(--brand);color:var(--brand)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:18px}
+.card{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);transition:transform .2s,border-color .2s}
 .card:hover{transform:translateY(-3px);border-color:var(--brand);color:inherit}
-.card h3{font-size:1.1rem;font-weight:700;line-height:1.7}
-.card p{color:var(--muted);font-size:.95rem;flex:1}
-.card .more{color:var(--brand);font-size:.9rem;font-weight:700}
-.card:hover .more{color:var(--accent)}
-.tag{font-size:.78rem;color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent);border-radius:999px;padding:0 10px;line-height:1.8}
+.poster{position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;aspect-ratio:2/3;padding:14px;color:#fff;overflow:hidden}
+.poster svg{position:absolute;top:50%;left:50%;width:64px;height:64px;transform:translate(-50%,-70%);opacity:.85}
+.poster-title{font-weight:800;font-size:1.05rem;line-height:1.6;position:relative}
+.poster-en{font-size:.78rem;opacity:.85;direction:ltr;position:relative}
+.poster-lg{aspect-ratio:2/3;border-radius:var(--radius);min-height:320px}
+.card-body{display:flex;flex-direction:column;gap:2px;padding:14px 16px}
+.card-body strong{font-size:1rem;line-height:1.7}
+.card-body small{color:var(--muted);font-size:.85rem}
+.card-body .kind{margin-top:6px;font-size:.78rem;color:var(--brand);background:var(--soft);border-radius:999px;padding:0 10px;line-height:1.8;align-self:flex-start}
 .blog-head{padding-block:56px 8px}
 .blog-head h1{font-size:clamp(1.8rem,4.5vw,2.6rem);font-weight:800}
 .checks{list-style:none;display:grid;gap:12px;margin-block:24px}
@@ -218,16 +485,31 @@ h2{font-size:1.3rem;font-weight:800}
 .checks li.no .mk{background:var(--soft);color:var(--muted)}
 .checks strong{display:block;font-size:1rem}
 .checks small{color:var(--muted);font-size:.9rem}
-.article,.page{max-width:68ch;margin-inline:auto;padding-block:48px 24px}
-.crumb{font-size:.9rem;color:var(--muted);margin-bottom:14px}
-.article h1,.page h1{font-size:clamp(1.6rem,4.5vw,2.3rem);line-height:1.6;font-weight:800;margin-bottom:22px}
-.article p,.page p{margin-bottom:18px;font-size:1.02rem}
-.article a,.page a{color:var(--brand);text-decoration:underline;text-underline-offset:4px}
+.detail{padding-block:40px 8px}
+.detail-top{display:grid;grid-template-columns:240px 1fr;gap:32px;align-items:start}
+.detail-info h1{font-size:clamp(1.6rem,4.5vw,2.2rem);line-height:1.6;font-weight:800}
+.en-title{color:var(--muted);direction:ltr;text-align:right;margin-bottom:14px}
+.meta{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 20px;margin-block:18px}
+.meta li{display:flex;flex-direction:column;font-size:.95rem}
+.meta span{color:var(--muted);font-size:.82rem}
+.synopsis{margin-block:8px 4px}
+.dl-table{width:100%;border-collapse:collapse;margin-block:20px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.dl-table th,.dl-table td{padding:12px 16px;text-align:right;border-bottom:1px solid var(--line);font-size:.95rem}
+.dl-table tr:last-child th,.dl-table tr:last-child td{border-bottom:0}
+.dl-table th{color:var(--muted);font-weight:700;background:var(--soft)}
+.link-box{background:var(--surface);border:1px dashed var(--brand);border-radius:var(--radius);padding:20px;margin-block:20px;overflow-x:auto}
+.link-box code{direction:ltr;display:block;margin-top:8px;font-size:.95rem}
+.note{color:var(--muted);font-size:.9rem}
+.page{max-width:72ch;margin-inline:auto;padding-block:48px 24px}
+.page h1{font-size:clamp(1.6rem,4.5vw,2.3rem);line-height:1.6;font-weight:800;margin-bottom:22px}
+.page p{margin-bottom:18px;font-size:1.02rem}
+.page a{color:var(--brand);text-decoration:underline;text-underline-offset:4px}
 code{font-family:ui-monospace,Consolas,monospace;font-size:.88em;background:var(--soft);padding:1px 6px;border-radius:6px;direction:ltr;unicode-bidi:isolate}
+.crumb{font-size:.9rem;color:var(--muted);margin-bottom:14px}
 .back{display:inline-block;margin-top:32px;color:var(--brand);font-weight:700}
 .site-footer{border-top:1px solid var(--line);color:var(--muted);font-size:.88rem}
 .foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;padding-block:24px}
-@media (max-width:600px){nav{gap:14px;font-size:.9rem}.hero{padding-block:48px 32px}}
+@media (max-width:640px){nav{gap:12px;font-size:.88rem}.hero{padding-block:40px 24px}.feature{grid-template-columns:1fr}.detail-top{grid-template-columns:1fr}.poster-lg{max-width:260px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}.card:hover{transform:none}}
 CSS
 
@@ -235,61 +517,105 @@ CSS
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1f4d45"/><path d="M32 13l17 6v13c0 10-7 17-17 21-10-4-17-11-17-21V19z" fill="none" stroke="#f0866c" stroke-width="4" stroke-linejoin="round"/><path d="M24 33l6 6 10-11" fill="none" stroke="#faf8f3" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
 SVG
 
-  layout index.html "$DOMAIN | یادداشت‌های فنی درباره وب و سرور" "یادداشت‌های فنی درباره nginx، TLS، HTTP/3 و نگهداری سرور لینوکس." "/" 0 <<EOF
+  # Featured title = highest rated.
+  local feat_slug feat_rec feat_fa feat_en feat_year feat_genre feat_syn
+  feat_slug=$(titles_popular | head -n1)
+  feat_rec=$(title_record "$feat_slug")
+  IFS='|' read -r _ feat_fa feat_en _ feat_year feat_genre _ _ _ feat_syn _ <<< "$feat_rec"
+
+  layout index.html "دانلود فیلم و سریال با دوبله فارسی | $DOMAIN" "دانلود فیلم و سریال با دوبله و زیرنویس فارسی، کیفیت 480p و 720p و 1080p." "/" 0 <<EOF
 <section class="hero">
-  <span class="eyebrow">یادداشت‌های فنی</span>
-  <h1>سرور را درست راه بیندازید و سایت را سریع و امن نگه دارید</h1>
-  <p class="lead">یادداشت‌های کوتاه و کاربردی درباره nginx، رمزنگاری TLS، پروتکل‌های جدید شبکه و ابزارهایی که هر روز با آن‌ها کار می‌کنیم.</p>
-  <span class="status"><span class="dot"></span>TLS 1.3 · HTTP/2</span>
-  <div class="cta"><a class="btn" href="/blog/">همه نوشته‌ها</a><a class="btn ghost" href="/security">امنیت این سایت</a></div>
+  <span class="eyebrow">دانلود فیلم و سریال</span>
+  <h1>فیلم و سریال را با دوبله و زیرنویس فارسی دانلود کنید</h1>
+  <p class="lead">آرشیو فیلم‌های روز دنیا و سریال‌های پرطرفدار، با کیفیت‌های 480p و 720p و 1080p و زیرنویس فارسی چسبیده. بدون ثبت‌نام، با لینک مستقیم.</p>
+  <form class="search-box" action="/search/" method="get" role="search">
+    <input type="search" name="q" placeholder="نام فیلم یا سریال را جستجو کنید…" aria-label="جستجو">
+    <button type="submit">جستجو</button>
+  </form>
+  <div class="feature">
+    $(poster_html "$feat_slug" "$feat_fa" "$feat_en" "$feat_year" "$feat_genre" large)
+    <div>
+      <span class="eyebrow">پیشنهاد ویژه</span>
+      <h2>$feat_fa</h2>
+      <p class="en-title">$feat_en ($feat_year)</p>
+      <p class="lead-sm">$feat_syn</p>
+      <span class="status"><span class="dot"></span>BluRay 1080p · دوبله فارسی</span>
+      <div class="cta"><a class="btn" href="/title/$feat_slug.html">مشاهده و دانلود</a><a class="btn ghost" href="/popular/">محبوب‌ترین‌ها</a></div>
+    </div>
+  </div>
 </section>
 <section class="section">
-  <div class="sec-head"><h2>آخرین نوشته‌ها</h2><a href="/blog/">همه نوشته‌ها</a></div>
+  <div class="sec-head"><h2>ژانرها</h2><a href="/genres/">همه ژانرها</a></div>
+  <div class="chips">
+$(for g in "${GENRES[@]}"; do IFS='|' read -r gs gn <<< "$g"; printf '    <a class="chip" href="/genre/%s/">%s</a>\n' "$gs" "$gn"; done)
+  </div>
+</section>
+<section class="section">
+  <div class="sec-head"><h2>جدیدترین‌ها</h2><a href="/new/">همه جدیدترین‌ها</a></div>
   <div class="cards">
-$(cards 3)
+$(for s in $(titles_newest | head -n 8); do title_card "$s"; done)
+  </div>
+</section>
+<section class="section">
+  <div class="sec-head"><h2>محبوب‌ترین‌ها</h2><a href="/popular/">همه محبوب‌ترین‌ها</a></div>
+  <div class="cards">
+$(for s in $(titles_popular | head -n 8); do title_card "$s"; done)
   </div>
 </section>
 EOF
 
-  layout blog/index.html "نوشته‌ها | $DOMAIN" "همه‌ی یادداشت‌های فنی درباره سرور، امنیت و شبکه." "/blog/" 0 <<EOF
-<section class="blog-head"><h1>نوشته‌ها</h1><p class="lead">یادداشت‌های فنی درباره سرور، امنیت و شبکه.</p></section>
-<section class="section"><div class="cards">
-$(cards 0)
-</div></section>
-EOF
+  # List pages: movies, series, new, popular, genres index, search index.
+  write_list_page "movies/index.html" "فیلم‌ها" "همه فیلم‌ها با دوبله و زیرنویس فارسی." "/movies/" movie "$(titles_of_kind movie | tr '\n' ' ')"
+  write_list_page "series/index.html" "سریال‌ها" "همه سریال‌ها با دوبله و زیرنویس فارسی." "/series/" series "$(titles_of_kind series | tr '\n' ' ')"
+  write_list_page "new/index.html" "جدیدترین‌ها" "تازه‌ترین فیلم‌ها و سریال‌های اضافه‌شده." "/new/" new "$(titles_newest | tr '\n' ' ')"
+  write_list_page "popular/index.html" "محبوب‌ترین‌ها" "پربیننده‌ترین فیلم‌ها و سریال‌ها بر اساس امتیاز." "/popular/" popular "$(titles_popular | tr '\n' ' ')"
 
-  article tls-13 <<'EOF'
-<p>در TLS 1.2 برای برقراری یک اتصال امن معمولاً دو رفت‌وبرگشت کامل بین کلاینت و سرور لازم بود. در TLS 1.3 کلاینت از همان پیام اول کلیدهای خودش را می‌فرستد، پس در بیشتر موارد یک رفت‌وبرگشت کافی است. روی شبکه‌های موبایل با تأخیر بالا، این اختلاف کاملاً حس می‌شود.</p>
-<p>جدا از سرعت، TLS 1.3 الگوریتم‌های رمزنگاری قدیمی و ناامن را حذف کرده و تبادل کلید به‌صورت پیش‌فرض از «محرمانگی پیشرو» (Forward Secrecy) استفاده می‌کند. یعنی حتی اگر کلید خصوصی سرور در آینده لو برود، ترافیک گذشته به‌سادگی قابل رمزگشایی نیست.</p>
-<p>در nginx با دستور <code>ssl_protocols TLSv1.3;</code> فقط همین نسخه پذیرفته می‌شود. اگر کلاینت‌های قدیمی دارید، می‌توانید TLSv1.2 را هم اضافه کنید، اما برای سایت‌های جدید معمولاً لازم نیست.</p>
-EOF
+  {
+    echo '<section class="blog-head"><h1>ژانرها</h1><p class="lead">فیلم و سریال را بر اساس ژانر پیدا کنید.</p></section>'
+    echo '<section class="section"><div class="chips">'
+    for g in "${GENRES[@]}"; do IFS='|' read -r gs gn <<< "$g"; printf '  <a class="chip" href="/genre/%s/">%s</a>\n' "$gs" "$gn"; done
+    echo '</div></section>'
+  } > /tmp/genres-body-$$.html
+  layout "genres/index.html" "ژانرها | $DOMAIN" "همه ژانرهای فیلم و سریال." "/genres/" 0 < /tmp/genres-body-$$.html
+  rm -f /tmp/genres-body-$$.html
 
-  article post-quantum <<'EOF'
-<p>کامپیوترهای کوانتومی در آینده می‌توانند الگوریتم‌های کلید عمومی رایج، از جمله ECDH، را بشکنند. تهدید جدی‌تری هم امروز وجود دارد: کسی ترافیک رمزشده را ذخیره می‌کند و منتظر می‌ماند تا در آینده بتواند آن را رمزگشایی کند. به این روش «ذخیره کن، بعداً رمزگشایی کن» می‌گویند.</p>
-<p>X25519MLKEM768 یک تبادل کلید ترکیبی است. بخشی از آن X25519 کلاسیک است و بخش دیگر ML-KEM، الگوریتمی که NIST در سال ۲۰۲۴ به‌عنوان استاندارد FIPS 203 منتشر کرد و در برابر کوانتوم مقاوم است. اگر یکی از این دو در آینده شکسته شود، دیگری همچنان از امنیت اتصال محافظت می‌کند.</p>
-<p>برای فعال‌سازی به OpenSSL نسخه ۳٫۵ یا بالاتر نیاز است و در nginx با دستور <code>ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;</code> گروه‌های تبادل کلید مشخص می‌شوند. اسکریپت نصب به‌صورت خودکار بررسی می‌کند که سرور از آن پشتیبانی کند یا نه.</p>
-EOF
+  local g gs gn
+  for g in "${GENRES[@]}"; do
+    IFS='|' read -r gs gn <<< "$g"
+    write_list_page "genre/$gs/index.html" "ژانر $gn" "فیلم‌ها و سریال‌های ژانر $gn با دوبله و زیرنویس فارسی." "/genre/$gs/" genre "$(titles_of_genre "$gs" | tr '\n' ' ')"
+  done
 
-  article http3 <<'EOF'
-<p>HTTP/3 روی QUIC اجرا می‌شود و QUIC خودش روی UDP است. ادغام TLS 1.3 در QUIC باعث می‌شود اتصال و امنیت در یک مرحله انجام شوند. همچنین اگر یک بسته گم شود، فقط جریانی که به آن بسته وابسته است متوقف می‌شود و بقیه درخواست‌ها منتظر نمی‌مانند؛ این همان مشکلی است که HTTP/2 روی TCP با آن روبه‌رو بود.</p>
-<p>سرور معمولاً ابتدا روی TCP و با HTTP/2 پاسخ می‌دهد و در هدر <code>Alt-Svc</code> اعلام می‌کند که HTTP/3 هم در دسترس است. مرورگر در درخواست‌های بعدی ممکن است به آن منتقل شود. برای همین باز بودن UDP پورت ۴۴۳ در فایروال، و در صورت استفاده از سرویس ابری، در گروه امنیتی آن هم لازم است.</p>
-EOF
+  # Search page: the form submits here; the full catalogue is listed below it.
+  {
+    echo '<section class="blog-head"><h1>جستجو</h1><p class="lead">نام فیلم یا سریال را بنویسید؛ فهرست کامل عناوین اینجاست.</p></section>'
+    echo '<form class="search-box" action="/search/" method="get" role="search"><input type="search" name="q" placeholder="نام فیلم یا سریال…" aria-label="جستجو"><button type="submit">جستجو</button></form>'
+    echo '<section class="section"><div class="cards">'
+    for s in $(titles_newest); do title_card "$s"; done
+    echo '</div></section>'
+  } > /tmp/search-body-$$.html
+  layout "search/index.html" "جستجو | $DOMAIN" "جستجوی فیلم و سریال." "/search/" 0 < /tmp/search-body-$$.html
+  rm -f /tmp/search-body-$$.html
 
-  article nginx-logs <<'EOF'
-<p>لاگ پیش‌فرض nginx معمولاً در <code>/var/log/nginx/access.log</code> و خطاها در <code>/var/log/nginx/error.log</code> نوشته می‌شود. برای دیدن زنده‌ی خطاها از <code>tail -f /var/log/nginx/error.log</code> استفاده کنید.</p>
-<p>برای پیدا کردن پرتکرارترین آی‌پی‌ها: <code>awk '{print $1}' access.log | sort | uniq -c | sort -rn | head</code>. برای دیدن پاسخ‌های خطای ۵۰۰ به بعد: <code>awk '$9 ~ /^5/' access.log | tail</code>. در قالب پیش‌فرض، ستون اول آی‌پی و ستون نهم کد وضعیت HTTP است.</p>
-EOF
+  # Per-title pages: detail, download, one page per quality.
+  local t slug
+  for t in "${TITLES[@]}"; do
+    IFS='|' read -r slug _ <<< "$t"
+    write_title_page "$slug"
+    write_download_page "$slug"
+    for q in 480p 720p 1080p; do write_quality_page "$slug" "$q"; done
+  done
 
-  layout about.html "درباره | $DOMAIN" "این وبلاگ چیست و چرا نوشته می‌شود." "/about" 0 <<'EOF'
-<section class="page"><h1>درباره این وبلاگ</h1>
-<p>این وبلاگ محل ثبت تجربه‌هایی است که از کار با سرورهای لینوکس، nginx و شبکه به دست آمده‌اند. هدف این است که یادداشت‌ها کوتاه، دقیق و قابل اجرا باشند.</p>
-<p>هر نوشته تلاش می‌کند بر پایه‌ی آزمایش واقعی و منابع معتبر باشد. اگر نکته‌ای اشتباه بود یا راه بهتری می‌شناسید، از طریق صفحه‌ی تماس خوشحال می‌شوم بشنوم.</p>
+  layout about.html "درباره | $DOMAIN" "این سایت چیست و چطور کار می‌کند." "/about" 0 <<'EOF'
+<section class="page"><h1>درباره این سایت</h1>
+<p>این سایت آرشیوی از فیلم‌ها و سریال‌های روز دنیاست؛ با دوبله فارسی، زیرنویس فارسی و کیفیت‌های 480p و 720p و 1080p. هر هفته عنوان‌های تازه اضافه می‌شوند.</p>
+<p>همه لینک‌ها مستقیم‌اند و نیازی به ثبت‌نام نیست. اگر لینکی خراب بود یا فیلمی را پیدا نکردید، از صفحه تماس خبر بدهید.</p>
+<p>این سایت فقط لینک دانلود نمایش می‌دهد و فایل‌ها روی سرورهای میزبان دیگر نگهداری می‌شوند.</p>
 </section>
 EOF
 
-  layout contact.html "تماس | $DOMAIN" "راه‌های ارتباط با نویسنده" "/contact" 0 <<EOF
+  layout contact.html "تماس | $DOMAIN" "راه‌های ارتباط با مدیریت سایت" "/contact" 0 <<EOF
 <section class="page"><h1>تماس</h1>
-<p>برای پیشنهاد، اصلاح یا سؤال درباره‌ی نوشته‌ها ایمیل بزنید:</p>
+<p>برای درخواست فیلم یا سریال، گزارش لینک خراب یا پیشنهاد ایمیل بزنید:</p>
 <p><a href="mailto:hello@$DOMAIN">hello@$DOMAIN</a></p>
 <p>گزارش مشکلات امنیتی را هم به همین نشانی بفرستید. جزئیات بیشتر در <a href="/.well-known/security.txt">security.txt</a> آمده است.</p>
 </section>
@@ -297,7 +623,7 @@ EOF
 
   layout privacy.html "حریم خصوصی | $DOMAIN" "سیاست حریم خصوصی این سایت" "/privacy" 0 <<'EOF'
 <section class="page"><h1>حریم خصوصی</h1>
-<p>این سایت کوکی، ابزار ردیابی یا اسکریپت شخص ثالث ندارد.</p>
+<p>این سایت کوکی، ابزار ردیابی یا اسکریپت شخص ثالث ندارد و نیازی به حساب کاربری نیست.</p>
 <p>سرور، مانند هر وب‌سروری، نشانی آی‌پی و زمان درخواست‌ها را در فایل‌های لاگ ثبت می‌کند. این داده‌ها فقط برای امنیت و عیب‌یابی نگهداری می‌شوند و به اشخاص ثالث داده نمی‌شوند.</p>
 </section>
 EOF
@@ -310,7 +636,7 @@ EOF
 <section class="page"><h1>خطای سرور</h1><p>مشکلی پیش آمده است. لطفاً کمی بعد دوباره تلاش کنید. <a href="/">بازگشت به خانه</a></p></section>
 EOF
 
-  local today rfc_now slug tag ttl dsc p
+  local today rfc_now slug p
   today=$(date +%F); rfc_now=$(date -R)
 
   printf 'User-agent: *\nAllow: /\nSitemap: https://%s/sitemap.xml\n' "$DOMAIN" > "$SITE_ROOT/robots.txt"
@@ -319,13 +645,20 @@ EOF
     echo '<?xml version="1.0" encoding="UTF-8"?>'
     echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
     printf '  <url><loc>https://%s/</loc><lastmod>%s</lastmod></url>\n' "$DOMAIN" "$today"
-    printf '  <url><loc>https://%s/blog/</loc><lastmod>%s</lastmod></url>\n' "$DOMAIN" "$today"
-    for p in security about contact privacy; do
+    for p in movies series genres new popular search about contact privacy security; do
       printf '  <url><loc>https://%s/%s</loc><lastmod>%s</lastmod></url>\n' "$DOMAIN" "$p" "$today"
     done
-    for p in "${POSTS[@]}"; do
-      IFS='|' read -r slug _ _ _ <<< "$p"
-      printf '  <url><loc>https://%s/blog/%s</loc><lastmod>%s</lastmod></url>\n' "$DOMAIN" "$slug" "$today"
+    for g in "${GENRES[@]}"; do
+      IFS='|' read -r gs _ <<< "$g"
+      printf '  <url><loc>https://%s/genre/%s/</loc><lastmod>%s</lastmod></url>\n' "$DOMAIN" "$gs" "$today"
+    done
+    for t in "${TITLES[@]}"; do
+      IFS='|' read -r slug _ <<< "$t"
+      printf '  <url><loc>https://%s/title/%s.html</loc><lastmod>%s</lastmod></url>\n' "$DOMAIN" "$slug" "$today"
+      printf '  <url><loc>https://%s/title/%s-download.html</loc><lastmod>%s</lastmod></url>\n' "$DOMAIN" "$slug" "$today"
+      for q in 480p 720p 1080p; do
+        printf '  <url><loc>https://%s/title/%s-%s.html</loc><lastmod>%s</lastmod></url>\n' "$DOMAIN" "$slug" "$q" "$today"
+      done
     done
     echo '</urlset>'
   } > "$SITE_ROOT/sitemap.xml"
@@ -333,22 +666,28 @@ EOF
   {
     echo '<?xml version="1.0" encoding="UTF-8"?>'
     echo '<rss version="2.0"><channel>'
-    printf '<title>%s</title><link>https://%s/</link><description>یادداشت‌های فنی</description><language>fa</language><lastBuildDate>%s</lastBuildDate>\n' "$DOMAIN" "$DOMAIN" "$rfc_now"
-    for p in "${POSTS[@]}"; do
-      IFS='|' read -r slug tag ttl dsc <<< "$p"
-      printf '<item><title>%s</title><link>https://%s/blog/%s</link><guid>https://%s/blog/%s</guid><pubDate>%s</pubDate><description>%s</description></item>\n' \
-        "$ttl" "$DOMAIN" "$slug" "$DOMAIN" "$slug" "$rfc_now" "$dsc"
-    done
+    printf '<title>%s — جدیدترین فیلم و سریال‌ها</title><link>https://%s/</link><description>دانلود فیلم و سریال با دوبله و زیرنویس فارسی</description><language>fa</language><lastBuildDate>%s</lastBuildDate>\n' "$DOMAIN" "$DOMAIN" "$rfc_now"
+    local i=0 pub
+    while IFS= read -r slug; do
+      [ "$i" -ge 10 ] && break
+      local rec fa en syn
+      rec=$(title_record "$slug"); [ -n "$rec" ] || continue
+      IFS='|' read -r _ fa en _ _ _ _ _ _ syn _ <<< "$rec"
+      pub=$(date -R -d "$today -$i days" 2>/dev/null || date -R)
+      printf '<item><title>%s (%s)</title><link>https://%s/title/%s.html</link><guid>https://%s/title/%s.html</guid><pubDate>%s</pubDate><description>%s</description></item>\n' \
+        "$fa" "$en" "$DOMAIN" "$slug" "$DOMAIN" "$slug" "$pub" "$syn"
+      i=$((i + 1))
+    done < <(titles_newest)
     echo '</channel></rss>'
   } > "$SITE_ROOT/feed.xml"
 
   printf 'Contact: mailto:hello@%s\nExpires: %s\nPreferred-Languages: fa, en\nCanonical: https://%s/.well-known/security.txt\n' \
     "$DOMAIN" "$(date -u -d '+1 year' +%Y-%m-%dT%H:%M:%SZ)" "$DOMAIN" > "$SITE_ROOT/.well-known/security.txt"
 
-  ok "فایل‌های سایت ساخته شد"
+  ok "Site files built"
 }
 
-# ============================ توابع نسخه و nginx ============================
+# ============================ Version and nginx helpers ======================
 ver_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; }
 
 nginx_version() {
@@ -369,21 +708,21 @@ install_nginx_official() {
   local os_id codename
   os_id=$(. /etc/os-release && echo "${ID:-ubuntu}")
   codename=$(. /etc/os-release && echo "${VERSION_CODENAME:-noble}")
-  info "نصب nginx از مخزن رسمی nginx.org (برای HTTP/3)"
+  info "Installing nginx from the official nginx.org repository (for HTTP/3)"
   install -d -m 755 /usr/share/keyrings
   if ! curl -fsSL https://nginx.org/keys/nginx_signing.key | gpg --dearmor --yes -o "$NGINX_KEYRING"; then
-    warn "دریافت کلید مخزن nginx.org ناموفق بود."
+    warn "Could not fetch the nginx.org repository key."
     return 1
   fi
   echo "deb [signed-by=$NGINX_KEYRING] http://nginx.org/packages/$os_id $codename nginx" > "$NGINX_REPO_LIST"
   apt-get update -qq || true
   if ! apt-get install -y -qq -o Dpkg::Options::=--force-confnew nginx; then
-    warn "نصب از مخزن nginx.org برای «$codename» ممکن نشد."
+    warn "Installing from the nginx.org repository failed for '$codename'."
     rm -f "$NGINX_REPO_LIST"
     apt-get update -qq || true
     return 1
   fi
-  ok "nginx نسخه‌ی $(nginx_version) نصب شد"
+  ok "nginx $(nginx_version) installed"
   return 0
 }
 
@@ -397,14 +736,14 @@ ensure_sites_include() {
   awk -v inc="    $line" '{ print } !done && /^[ \t]*http[ \t]*[{]/ { print inc; done = 1 }' "$NGINX_MAIN.bak" > "$NGINX_MAIN"
   if ! grep -qE 'include[[:space:]]+/etc/nginx/sites-enabled/\*;' "$NGINX_MAIN"; then
     cp -f "$NGINX_MAIN.bak" "$NGINX_MAIN"
-    die "بلاک http در $NGINX_MAIN پیدا نشد. فایل بکاپ: $NGINX_MAIN.bak"
+    die "No http block found in $NGINX_MAIN. Backup: $NGINX_MAIN.bak"
   fi
   if ! nginx -t >/tmp/nginx-check.log 2>&1; then
     cp -f "$NGINX_MAIN.bak" "$NGINX_MAIN"
     cat /tmp/nginx-check.log >&2
-    die "افزودن include باعث خطای nginx شد و تغییرات برگشت داده شد."
+    die "Adding the include broke nginx; the change was reverted."
   fi
-  ok "include مربوط به sites-enabled به nginx.conf اضافه شد"
+  ok "Added the sites-enabled include to nginx.conf"
 }
 
 HTTP_ONLY_CONF() {
@@ -423,7 +762,7 @@ EOF
 }
 
 write_nginx_conf() {
-  local pq="$1" h3="$2" tls_l4 tls_l6="" l80_v6="" h3_l4="" h3_l6="" h3_dir="" alt="" pq_line=""
+  local pq="$1" h3="$2" ocsp="$3" tls_l4 tls_l6="" l80_v6="" h3_l4="" h3_l6="" h3_dir="" alt="" pq_line="" ocsp_line=""
 
   if [ -n "$LOCAL_PORT" ]; then
     tls_l4="listen 127.0.0.1:$LOCAL_PORT ssl$H2L default_server;"
@@ -440,6 +779,13 @@ write_nginx_conf() {
     alt="add_header Alt-Svc 'h3=\":443\"; ma=86400' always;"
   fi
   if [ "$pq" -eq 1 ]; then pq_line="ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;"; fi
+  if [ "$ocsp" -eq 1 ]; then
+    ocsp_line="ssl_stapling on;
+    ssl_stapling_verify on;
+    ssl_trusted_certificate $LIVE/fullchain.pem;
+    resolver 1.1.1.1 8.8.8.8 valid=300s;
+    resolver_timeout 5s;"
+  fi
 
   cat > "$CONF" <<EOF
 # install-site
@@ -464,15 +810,19 @@ server {
     ssl_certificate_key $LIVE/privkey.pem;
     ssl_protocols TLSv1.3;
     $pq_line
+    $ocsp_line
     ssl_prefer_server_ciphers off;
     ssl_session_cache shared:SSL:10m;
     ssl_session_timeout 1d;
     ssl_session_tickets off;
 
+    limit_req zone=sitelimit burst=60 nodelay;
+
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
     add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; script-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
     $alt
 
@@ -495,7 +845,7 @@ server {
 EOF
 }
 
-# ============================ مدیریت OpenSSL 3.5 ============================
+# ============================ OpenSSL 3.5 management =========================
 openssl_has_mlkem() {
   local v
   v=$(openssl version 2>/dev/null | awk '{print $2}' || true)
@@ -503,22 +853,51 @@ openssl_has_mlkem() {
   return 1
 }
 
-# نصب ایزوله‌ی OpenSSL 3.5 در /opt/openssl-pq و اتصال باینری nginx به آن
+# Link nginx to the isolated OpenSSL 3.5 build. nginx must be stopped first:
+# patchelf cannot rewrite a running binary ("Text file busy"). The apt hook
+# is written before patchelf so it is created even if patchelf fails.
+# Returns 0 on success; warns (but never aborts the caller) on failure.
+link_nginx_openssl() {
+  cat > /etc/apt/apt.conf.d/99-nginx-pq-rpath <<'APT'
+DPkg::Post-Invoke { "if [ -x /usr/bin/patchelf ] && [ -d /opt/openssl-pq ] && [ -x /usr/sbin/nginx ]; then /usr/bin/patchelf --set-rpath /opt/openssl-pq/lib64:/opt/openssl-pq/lib /usr/sbin/nginx 2>/dev/null || true; fi"; };
+APT
+  if ! command -v patchelf >/dev/null 2>&1 || [ ! -x /usr/sbin/nginx ]; then
+    warn "patchelf or nginx is missing; cannot link nginx to OpenSSL 3.5."
+    return 1
+  fi
+  local was_active=0
+  if systemctl is-active --quiet nginx 2>/dev/null; then was_active=1; fi
+  if [ "$was_active" -eq 1 ]; then
+    systemctl stop nginx || warn "Could not stop nginx before patchelf."
+  fi
+  if patchelf --set-rpath "/opt/openssl-pq/lib64:/opt/openssl-pq/lib" /usr/sbin/nginx; then
+    ok "nginx linked to OpenSSL 3.5"
+  else
+    warn "patchelf failed; nginx keeps using the system OpenSSL."
+  fi
+  if [ "$was_active" -eq 1 ]; then
+    # A full restart (not reload) is required: the master process must
+    # re-exec to load the new libraries.
+    systemctl start nginx || warn "Could not restart nginx after patchelf."
+  fi
+  return 0
+}
+
+# Isolated OpenSSL 3.5 install in /opt/openssl-pq, linked into nginx.
 install_openssl_pq() {
-  if [ -x /opt/openssl-pq/bin/openssl ] && [ -f /opt/openssl-pq/lib64/libssl.so.3 -o -f /opt/openssl-pq/lib/libssl.so.3 ]; then
+  if [ -x /opt/openssl-pq/bin/openssl ] && { [ -f /opt/openssl-pq/lib64/libssl.so.3 ] || [ -f /opt/openssl-pq/lib/libssl.so.3 ]; }; then
     ln -sf /opt/openssl-pq/bin/openssl /usr/local/bin/openssl
-    if command -v patchelf >/dev/null 2>&1 && [ -x /usr/sbin/nginx ]; then
-      patchelf --set-rpath "/opt/openssl-pq/lib64:/opt/openssl-pq/lib" /usr/sbin/nginx 2>/dev/null || true
-    fi
+    link_nginx_openssl || warn "Could not link the existing OpenSSL 3.5 build to nginx."
     if nginx -V 2>&1 | grep -qE 'OpenSSL 3\.[5-9]'; then
-      ok "OpenSSL 3.5 از قبل نصب و به nginx متصل است"
+      ok "OpenSSL 3.5 is already installed and linked to nginx"
       return 0
     fi
+    warn "The existing OpenSSL 3.5 build could not be linked; rebuilding it."
   fi
 
-  info "کامپایل ایزوله‌ی OpenSSL 3.5.0 جهت فعال‌سازی X25519MLKEM768 (حدود ۲ تا ۵ دقیقه)..."
+  info "Compiling isolated OpenSSL 3.5.0 to enable X25519MLKEM768 (about 2-5 minutes)..."
   apt-get install -y -qq build-essential perl zlib1g-dev patchelf curl >/dev/null || {
-    warn "نصب ابزارهای کامپایل ناموفق بود."
+    warn "Installing the build tools failed."
     return 1
   }
 
@@ -529,7 +908,7 @@ install_openssl_pq() {
 
   if ! curl -fsSL --max-time 120 "$url1" | tar xz -C "$tmp" --strip-components=1 2>/dev/null; then
     if ! curl -fsSL --max-time 120 "$url2" | tar xz -C "$tmp" --strip-components=1 2>/dev/null; then
-      warn "دریافت سورس OpenSSL 3.5.0 ناموفق بود."
+      warn "Downloading the OpenSSL 3.5.0 source failed."
       rm -rf "$tmp"
       return 1
     fi
@@ -542,27 +921,20 @@ install_openssl_pq() {
     make -j"$(nproc)" >/dev/null 2>&1
     make install_sw >/dev/null 2>&1
   ) || {
-    warn "کامپایل OpenSSL 3.5 ناموفق بود."
+    warn "Compiling OpenSSL 3.5 failed."
     rm -rf "$tmp"
     return 1
   }
   rm -rf "$tmp"
 
   ln -sf /opt/openssl-pq/bin/openssl /usr/local/bin/openssl
-  if [ -x /usr/sbin/nginx ]; then
-    patchelf --set-rpath "/opt/openssl-pq/lib64:/opt/openssl-pq/lib" /usr/sbin/nginx
-  fi
+  link_nginx_openssl || warn "OpenSSL 3.5 was installed, but linking it to nginx failed."
 
-  # هوک apt برای جلوگیری از بازنشانی rpath در زمان بروزرسانی‌های بعدی nginx
-  cat > /etc/apt/apt.conf.d/99-nginx-pq-rpath <<'APT'
-DPkg::Post-Invoke { "if [ -x /usr/bin/patchelf ] && [ -d /opt/openssl-pq ] && [ -x /usr/sbin/nginx ]; then /usr/bin/patchelf --set-rpath /opt/openssl-pq/lib64:/opt/openssl-pq/lib /usr/sbin/nginx 2>/dev/null || true; fi"; };
-APT
-
-  ok "OpenSSL 3.5.0 نصب و باینری nginx به آن لینک شد"
+  ok "OpenSSL 3.5.0 installed and nginx linked to it"
   return 0
 }
 
-# ============================ ارتقای سیستم‌عامل (اختیاری) ====================
+# ============================ OS upgrade (optional) ==========================
 STATE_DIR="/var/lib/install-site"
 RESUME_UNIT="/etc/systemd/system/install-site-resume.service"
 OS_RUNNER="$STATE_DIR/os-upgrade.sh"
@@ -571,6 +943,7 @@ build_resume_args() {
   local a=("$DOMAIN")
   if [ -n "$EMAIL" ]; then a+=(-e "$EMAIL"); fi
   if [ -n "$LOCAL_PORT" ]; then a+=(--local "$LOCAL_PORT"); fi
+  if [ "$AUTO" -eq 1 ]; then a+=(--auto); fi
   if [ "$CA" = google ]; then a+=(--ca google --eab-kid "$EAB_KID" --eab-hmac "$EAB_HMAC"); fi
   if [ "$STAGING" -eq 1 ]; then a+=(--staging); fi
   if [ "$FORCE" -eq 1 ]; then a+=(--force); fi
@@ -592,7 +965,7 @@ write_resume_unit() {
   fi
   cat > "$RESUME_UNIT" <<EOF
 [Unit]
-Description=ادامه‌ی نصب سایت بعد از ارتقای سیستم‌عامل
+Description=Resume the site install after the OS upgrade
 After=network-online.target
 Wants=network-online.target
 
@@ -616,16 +989,16 @@ write_os_runner() {
 #!/bin/bash
 LOG=/var/log/install-site-os-upgrade.log
 {
-  echo "شروع ارتقا: $(date)"
+  echo "Upgrade started: $(date)"
   do-release-upgrade -f DistUpgradeViewNonInteractive
   rc=$?
-  echo "پایان ارتقا با کد $rc: $(date)"
+  echo "Upgrade finished with code $rc: $(date)"
   if [ "$rc" -eq 0 ]; then
-    echo "ریبوت سرور..."
+    echo "Rebooting the server..."
     systemctl reboot
   else
     systemctl disable install-site-resume.service >/dev/null 2>&1 || true
-    echo "ارتقا ناموفق بود؛ ادامه‌ی خودکار غیرفعال شد."
+    echo "Upgrade failed; automatic resume disabled."
   fi
 } >> "$LOG" 2>&1
 RUNNER
@@ -637,14 +1010,14 @@ os_upgrade_flow() {
   export DEBIAN_FRONTEND=noninteractive
 
   if ! grep -q '^ID=ubuntu' /etc/os-release; then
-    die "ارتقای خودکار فقط برای Ubuntu پشتیبانی می‌شود."
+    die "Automatic OS upgrade is only supported on Ubuntu."
   fi
   if openssl_has_mlkem; then
-    ok "OpenSSL از قبل ۳٫۵ یا بالاتر است؛ ارتقای سیستم‌عامل لازم نیست."
+    ok "OpenSSL is already 3.5 or newer; no OS upgrade needed."
     return 0
   fi
 
-  info "بررسی امکان ارتقای سیستم‌عامل"
+  info "Checking whether an OS upgrade is possible"
   apt-get update -qq || true
   apt-get install -y -qq update-manager-core curl >/dev/null
   if [ -f /etc/update-manager/release-upgrades ]; then
@@ -659,30 +1032,30 @@ os_upgrade_flow() {
   check=$(do-release-upgrade -c 2>&1 || true)
   new_rel=$(printf '%s\n' "$check" | grep 'New release' | head -n1 || true)
   if [ -z "$new_rel" ]; then
-    die "ارتقای LTS جدیدی برای این سرور آماده نیست. بعداً دوباره امتحان کنید."
+    die "No new LTS release is available for this server yet. Try again later."
   fi
   ok "$new_rel"
 
   free_gb=$(df -BG --output=avail / | tail -n1 | tr -dc '0-9' || true)
   if [ "${free_gb:-0}" -lt 6 ]; then
-    die "فضای خالی کافی نیست؛ حداقل ۶ گیگابایت لازم است (الان: ${free_gb:-0} گیگابایت)."
+    die "Not enough free space; at least 6 GB is required (now: ${free_gb:-0} GB)."
   fi
 
   xray_state=$(systemctl is-active xray 2>/dev/null || true)
-  info "وضعیت Xray قبل از ارتقا: ${xray_state:-نصب نشده}"
+  info "Xray status before upgrade: ${xray_state:-not installed}"
 
-  warn "این عملیات سیستم‌عامل را ارتقا می‌دهد و سرور را ریبوت می‌کند."
-  echo "    • مدت تقریبی: ۳۰ تا ۶۰ دقیقه"
-  echo "    • در این مدت سایت و Xray برای مدتی قطع خواهند بود"
-  echo "    • قبل از ارتقا بکاپ گرفته می‌شود"
-  echo "    • بعد از ریبوت، نصب سایت خودکار ادامه پیدا می‌کند"
-  echo "    • اگر SSH بعد از ریبوت وصل نشد، از کنسول VPS وارد شوید"
+  warn "This will upgrade the OS and reboot the server."
+  echo "    • Estimated time: 30 to 60 minutes"
+  echo "    • The site and Xray will be down for a while"
+  echo "    • A backup is taken first"
+  echo "    • After the reboot, the site install resumes automatically"
+  echo "    • If SSH does not come back, use the VPS console"
   if [ "$YES_UPGRADE" -ne 1 ]; then
-    if [ ! -t 0 ]; then
-      die "اجرای غیرتعاملی: برای تأیید از --yes-upgrade-os استفاده کنید."
+    if [ "$AUTO" -eq 1 ] || [ ! -t 0 ]; then
+      die "Non-interactive run: use --yes-upgrade-os to confirm the OS upgrade."
     fi
-    read -r -p "برای ادامه کلمه UPGRADE را تایپ کنید: " ans
-    if [ "$ans" != "UPGRADE" ]; then die "لغو شد."; fi
+    read -r -p "Type UPGRADE to continue: " ans
+    if [ "$ans" != "UPGRADE" ]; then die "Cancelled."; fi
   fi
 
   backup="/root/install-site-backup-$(date +%F-%H%M).tgz"
@@ -690,33 +1063,33 @@ os_upgrade_flow() {
   for p in /etc/nginx /etc/letsencrypt /var/www /usr/local/etc/xray /etc/xray; do
     if [ -e "$p" ]; then paths+=("$p"); fi
   done
-  info "ساخت بکاپ: $backup"
+  info "Creating backup: $backup"
   if ! tar czf "$backup" "${paths[@]}" 2>/dev/null; then
-    die "ساخت بکاپ ناموفق بود؛ ارتقا متوقف شد."
+    die "Backup failed; upgrade aborted."
   fi
-  ok "بکاپ ساخته شد: $backup"
+  ok "Backup created: $backup"
 
-  info "آماده‌سازی ارتقا"
+  info "Preparing the upgrade"
   if [ -f "$NGINX_REPO_LIST" ]; then mv -f "$NGINX_REPO_LIST" "$NGINX_REPO_LIST.disabled"; fi
   apt-get update -qq || true
   if ! apt-get full-upgrade -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold; then
-    die "به‌روزرسانی بسته‌ها قبل از ارتقا ناموفق بود."
+    die "Updating packages before the upgrade failed."
   fi
 
   write_resume_unit
   write_os_runner
 
-  info "شروع ارتقا در پس‌زمینه"
+  info "Starting the upgrade in the background"
   systemd-run --unit=install-site-os-upgrade --collect \
-    --description="ارتقای سیستم‌عامل برای install-site" \
+    --description="OS upgrade for install-site" \
     /bin/bash "$OS_RUNNER" >/dev/null
-  ok "ارتقا شروع شد. بعد از اتمام، سرور ریبوت می‌شود و نصب سایت خودکار ادامه می‌یابد."
-  echo "    لاگ ارتقا:  tail -f /var/log/install-site-os-upgrade.log"
-  echo "    لاگ ادامه:  tail -f /var/log/install-site-resume.log"
+  ok "Upgrade started. When it finishes, the server reboots and the site install resumes automatically."
+  echo "    Upgrade log:  tail -f /var/log/install-site-os-upgrade.log"
+  echo "    Resume log:   tail -f /var/log/install-site-resume.log"
   exit 0
 }
 
-# ============================ توابع مدیریت دامنه ============================
+# ============================ Domain management ==============================
 MANAGED_SIG="script-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
 
 normalize_domain() {
@@ -726,10 +1099,10 @@ normalize_domain() {
 }
 
 validate_domain() {
-  [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "دامنه نامعتبر است: $1"
+  [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$ ]] || die "Invalid domain: $1"
 }
 
-# فهرست سایت‌هایی که همین اسکریپت ساخته است
+# List sites created by this script.
 list_managed() {
   local f
   for f in /etc/nginx/sites-available/*; do
@@ -745,15 +1118,15 @@ choose_managed() {
   local d sel i=1
   while IFS= read -r d; do list+=("$d"); done < <(list_managed)
   if [ "${#list[@]}" -eq 0 ]; then
-    warn "هیچ سایتی که با این اسکریپت ساخته شده باشد پیدا نشد."
+    warn "No site created by this script was found."
     return 1
   fi
-  echo "سایت‌های موجود:"
+  echo "Existing sites:"
   for d in "${list[@]}"; do
     echo "  $i) $d"
     i=$((i + 1))
   done
-  read -r -p "شماره یا نام دامنه را وارد کنید: " sel
+  read -r -p "Enter a number or a domain name: " sel
   if [[ "$sel" =~ ^[0-9]+$ ]] && [ "$sel" -ge 1 ] && [ "$sel" -le "${#list[@]}" ]; then
     CHOSEN="${list[$((sel - 1))]}"
     return 0
@@ -762,7 +1135,7 @@ choose_managed() {
   for d in "${list[@]}"; do
     if [ "$d" = "$sel" ]; then CHOSEN="$d"; return 0; fi
   done
-  warn "این مورد در لیست نیست."
+  warn "That entry is not in the list."
   return 1
 }
 
@@ -770,35 +1143,35 @@ interactive_menu() {
   local choice old
   while true; do
     echo
-    echo "${C}========== مدیریت سایت ==========${N}"
-    echo "  ۱) نصب سایت روی یک دامنه جدید"
-    echo "  ۲) تغییر دامنه (حذف دامنه قبلی و نصب دامنه جدید)"
-    echo "  ۳) تغییر ایمیل حساب ACME (بدون نصب مجدد)"
-    echo "  ۴) حذف کامل یک دامنه"
-    echo "  ۰) خروج"
-    read -r -p "انتخاب شما: " choice
+    echo "${C}========== Site management ==========${N}"
+    echo "  1) Install the site on a new domain"
+    echo "  2) Change domain (remove the old one, install the new one)"
+    echo "  3) Change the ACME account email (no reinstall)"
+    echo "  4) Remove a domain completely"
+    echo "  0) Exit"
+    read -r -p "Your choice: " choice
     case "$choice" in
       1)
-        read -r -p "نام دامنه جدید: " DOMAIN
+        read -r -p "New domain name: " DOMAIN
         ACTION="install"; return 0 ;;
       2)
         choose_managed || continue
         old="$CHOSEN"
-        read -r -p "دامنه جدید: " DOMAIN
+        read -r -p "New domain: " DOMAIN
         REPLACE_DOMAIN="$old"; ACTION="install"; return 0 ;;
       3)
-        read -r -p "ایمیل جدید: " EMAIL
+        read -r -p "New email: " EMAIL
         ACTION="email"; return 0 ;;
       4)
         choose_managed || continue
         DOMAIN="$CHOSEN"; ACTION="remove"; return 0 ;;
       0) exit 0 ;;
-      *) warn "گزینه نامعتبر است." ;;
+      *) warn "Invalid option." ;;
     esac
   done
 }
 
-# حذف کامل یک دامنه: کانفیگ nginx، گواهی، فایل‌های سایت (با بکاپ)
+# Remove a domain completely: nginx config, certificate, site files (with backup).
 remove_site() {
   local d="$1"
   local conf="/etc/nginx/sites-available/$d"
@@ -807,69 +1180,70 @@ remove_site() {
   local le_live="/etc/letsencrypt/live/$d"
   local le_renew="/etc/letsencrypt/renewal/$d.conf"
 
-  [ -n "$d" ] || die "دامنه‌ای برای حذف مشخص نشده."
+  [ -n "$d" ] || die "No domain given to remove."
   if [ ! -e "$conf" ] && [ ! -L "$link" ] && [ ! -d "$root" ] && [ ! -d "$le_live" ] && [ ! -f "$le_renew" ]; then
-    warn "چیزی از $d روی این سرور پیدا نشد."
+    warn "Nothing of $d was found on this server."
     return 0
   fi
 
-  info "حذف سایت $d"
+  info "Removing site $d"
 
   if systemctl is-active --quiet xray 2>/dev/null; then
-    warn "Xray فعال است. اگر serverNames تنظیمات Reality به $d اشاره می‌کند، باید به دامنه جدید تغییر کند."
+    warn "Xray is active. If its Reality serverNames point to $d, change them to the new domain."
   fi
 
   rm -f "$link" "$conf"
   if command -v nginx >/dev/null 2>&1; then
     if nginx -t >/tmp/nginx-remove.log 2>&1; then
       if systemctl is-active --quiet nginx; then systemctl reload nginx; fi
-      ok "کانفیگ nginx مربوط به $d حذف شد"
+      ok "nginx config for $d removed"
     else
       cat /tmp/nginx-remove.log >&2
-      warn "nginx بعد از حذف کانفیگ خطا دارد؛ لطفاً بررسی کنید."
+      warn "nginx has errors after removing the config; please check."
     fi
     rm -f /tmp/nginx-remove.log
   fi
 
   if [ -d "$le_live" ] || [ -f "$le_renew" ]; then
     if certbot delete --cert-name "$d" --non-interactive </dev/null >/tmp/certbot-delete.log 2>&1; then
-      ok "گواهی $d حذف شد"
+      ok "Certificate for $d removed"
     else
       cat /tmp/certbot-delete.log >&2
-      warn "حذف گواهی ناموفق بود. دستی: certbot delete --cert-name $d"
+      warn "Removing the certificate failed. Manual: certbot delete --cert-name $d"
     fi
     rm -f /tmp/certbot-delete.log
   fi
 
   if [ -d "$root" ]; then
-    local bk="/root/install-site-removed-$d-$(date +%F-%H%M).tgz"
+    local bk
+    bk="/root/install-site-removed-$d-$(date +%F-%H%M).tgz"
     if tar czf "$bk" -C /var/www "$d" 2>/dev/null; then
-      ok "بکاپ فایل‌های سایت: $bk"
+      ok "Site files backed up to: $bk"
       rm -rf -- "$root"
-      ok "پوشه‌ی سایت $root حذف شد"
+      ok "Site folder $root removed"
     else
-      warn "بکاپ ساخته نشد؛ پوشه‌ی سایت حذف نشد."
+      warn "Backup failed; the site folder was not removed."
     fi
   fi
 
-  ok "سایت $d حذف شد. nginx، OpenSSL، فایروال، Xray و سایر سایت‌ها دست‌نخورده ماندند."
+  ok "Site $d removed. nginx, OpenSSL, firewall, Xray and other sites were left untouched."
 }
 
-# تغییر ایمیل حساب ACME بدون نصب مجدد
+# Change the ACME account email without reinstalling.
 update_email() {
   local new="$1"
-  command -v certbot >/dev/null 2>&1 || die "certbot نصب نیست؛ ابتدا یک بار سایت را نصب کنید."
-  info "به‌روزرسانی ایمیل حساب ACME به $new"
+  command -v certbot >/dev/null 2>&1 || die "certbot is not installed; install a site first."
+  info "Updating the ACME account email to $new"
   if certbot update_account --email "$new" --non-interactive --agree-tos >/tmp/certbot-email.log 2>&1; then
-    ok "ایمیل حساب ACME به‌روز شد"
+    ok "ACME account email updated"
   else
     cat /tmp/certbot-email.log >&2
-    die "به‌روزرسانی ایمیل ناموفق بود."
+    die "Updating the email failed."
   fi
   rm -f /tmp/certbot-email.log
 }
 
-# غیرفعال کردن سایت‌های قبلی این اسکریپت تا تداخل default_server پیش نیاید
+# Disable other sites created by this script so default_server does not clash.
 disable_other_managed() {
   local keep="$1" f name
   for f in /etc/nginx/sites-enabled/*; do
@@ -878,31 +1252,32 @@ disable_other_managed() {
     if [ "$name" = "$keep" ]; then continue; fi
     if grep -qsF -e 'install-site' -e "$MANAGED_SIG" "$f"; then
       rm -f "$f"
-      warn "سایت قبلی «$name» از حالت فعال خارج شد تا با دامنه جدید تداخل نداشته باشد (فایل‌های آن حذف نشدند)."
+      warn "Previous site '$name' was disabled to avoid clashing with the new domain (its files were not deleted)."
     fi
   done
 }
 
-# ============================ بررسی‌های اولیه ================================
-[ "${EUID:-$(id -u)}" -eq 0 ] || die "با دسترسی root اجرا کنید (sudo)."
-command -v apt-get >/dev/null 2>&1 || die "فقط Debian/Ubuntu پشتیبانی می‌شود."
+# ============================ Initial checks =================================
+[ "${EUID:-$(id -u)}" -eq 0 ] || die "Run as root (sudo)."
+command -v apt-get >/dev/null 2>&1 || die "Only Debian/Ubuntu is supported."
 
 DOMAIN=""; EMAIL=""; LOCAL_PORT=""; CA="letsencrypt"; EAB_KID=""; EAB_HMAC=""
 STAGING=0; FORCE=0; OVERWRITE=0; NO_FW=0; NO_DRY=0; NO_NGINX_REPO=0; NO_BUILD_OPENSSL=0
-UPGRADE_OS=0; YES_UPGRADE=0; AFTER_UPGRADE=0; RESUME_ARGS=""
+UPGRADE_OS=0; YES_UPGRADE=0; AFTER_UPGRADE=0; RESUME_ARGS=""; AUTO=0
 ACTION="none"; REPLACE_DOMAIN=""; CHOSEN=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    -d|--domain) [ $# -ge 2 ] || die "مقدار $1 وارد نشده."; DOMAIN="$2"; shift 2 ;;
-    -e|--email)  [ $# -ge 2 ] || die "مقدار $1 وارد نشده."; EMAIL="$2"; shift 2 ;;
-    -l|--local)  [ $# -ge 2 ] || die "مقدار $1 وارد نشده."; LOCAL_PORT="$2"; shift 2 ;;
-    --ca)        [ $# -ge 2 ] || die "مقدار $1 وارد نشده."; CA="$2"; shift 2 ;;
-    --eab-kid)   [ $# -ge 2 ] || die "مقدار $1 وارد نشده."; EAB_KID="$2"; shift 2 ;;
-    --eab-hmac)  [ $# -ge 2 ] || die "مقدار $1 وارد نشده."; EAB_HMAC="$2"; shift 2 ;;
-    --replace)   [ $# -ge 2 ] || die "مقدار $1 وارد نشده."; REPLACE_DOMAIN="$2"; shift 2 ;;
-    --update-email) [ $# -ge 2 ] || die "مقدار $1 وارد نشده."; EMAIL="$2"; ACTION="email"; shift 2 ;;
+    -d|--domain) [ $# -ge 2 ] || die "Missing value for $1."; DOMAIN="$2"; shift 2 ;;
+    -e|--email)  [ $# -ge 2 ] || die "Missing value for $1."; EMAIL="$2"; shift 2 ;;
+    -l|--local)  [ $# -ge 2 ] || die "Missing value for $1."; LOCAL_PORT="$2"; shift 2 ;;
+    --ca)        [ $# -ge 2 ] || die "Missing value for $1."; CA="$2"; shift 2 ;;
+    --eab-kid)   [ $# -ge 2 ] || die "Missing value for $1."; EAB_KID="$2"; shift 2 ;;
+    --eab-hmac)  [ $# -ge 2 ] || die "Missing value for $1."; EAB_HMAC="$2"; shift 2 ;;
+    --replace)   [ $# -ge 2 ] || die "Missing value for $1."; REPLACE_DOMAIN="$2"; shift 2 ;;
+    --update-email) [ $# -ge 2 ] || die "Missing value for $1."; EMAIL="$2"; ACTION="email"; shift 2 ;;
     --remove)    ACTION="remove"; shift ;;
+    --auto)      AUTO=1; shift ;;
     --no-nginx-repo) NO_NGINX_REPO=1; shift ;;
     --no-build-openssl) NO_BUILD_OPENSSL=1; shift ;;
     --upgrade-os) UPGRADE_OS=1; shift ;;
@@ -914,24 +1289,30 @@ while [ $# -gt 0 ]; do
     --no-firewall) NO_FW=1; shift ;;
     --no-dryrun) NO_DRY=1; shift ;;
     -h|--help) usage; exit 0 ;;
-    -*) die "گزینه ناشناخته: $1 (برای راهنما: --help)" ;;
+    -*) die "Unknown option: $1 (see --help)" ;;
     *) DOMAIN="$1"; shift ;;
   esac
 done
 
-# تعیین عملیات: نصب، حذف، تغییر ایمیل یا منوی تعاملی
+# Decide the action: install, remove, change email, or interactive menu.
+# In --auto mode nothing may read from stdin: missing input is a hard error.
 if [ "$ACTION" = "none" ]; then
   if [ -n "$DOMAIN" ]; then
     ACTION="install"
+  elif [ "$AUTO" -eq 1 ]; then
+    die "No domain given. Usage: bash install-site.sh --auto -d example.com"
   elif [ -t 0 ]; then
     interactive_menu
   else
-    die "دامنه وارد نشده. مثال: bash install-site.sh example.com"
+    die "No domain given. Example: bash install-site.sh example.com"
   fi
 fi
 if [ "$ACTION" = "remove" ] && [ -z "$DOMAIN" ]; then
-  [ -t 0 ] || die "برای حذف دامنه را بدهید: --remove example.com"
-  choose_managed || die "سایتی برای حذف پیدا نشد."
+  if [ "$AUTO" -eq 1 ]; then
+    die "For --remove, pass the domain: --remove example.com"
+  fi
+  [ -t 0 ] || die "For --remove, pass the domain: --remove example.com"
+  choose_managed || die "No site found to remove."
   DOMAIN="$CHOSEN"
 fi
 
@@ -940,15 +1321,15 @@ if [ -n "$DOMAIN" ]; then
 fi
 if [ -n "$REPLACE_DOMAIN" ]; then
   REPLACE_DOMAIN=$(normalize_domain "$REPLACE_DOMAIN"); validate_domain "$REPLACE_DOMAIN"
-  [ "$REPLACE_DOMAIN" != "$DOMAIN" ] || die "دامنه قدیم و جدید نباید یکی باشند."
+  [ "$REPLACE_DOMAIN" != "$DOMAIN" ] || die "Old and new domains must be different."
 fi
 if [ -n "$EMAIL" ]; then
-  [[ "$EMAIL" =~ ^[^@\ ]+@[^@\ ]+\.[^@\ ]+$ ]] || die "ایمیل نامعتبر است."
+  [[ "$EMAIL" =~ ^[^@\ ]+@[^@\ ]+\.[^@\ ]+$ ]] || die "Invalid email."
 fi
-if [ "$ACTION" = "email" ] && [ -z "$EMAIL" ]; then die "ایمیل وارد نشده است."; fi
+if [ "$ACTION" = "email" ] && [ -z "$EMAIL" ]; then die "No email given."; fi
 if [ -n "$LOCAL_PORT" ]; then
   if ! { [[ "$LOCAL_PORT" =~ ^[0-9]+$ ]] && [ "$LOCAL_PORT" -ge 1024 ] && [ "$LOCAL_PORT" -le 65535 ]; }; then
-    die "پورت --local باید بین 1024 تا 65535 باشد."
+    die "--local port must be between 1024 and 65535."
   fi
 fi
 
@@ -963,12 +1344,12 @@ case "$CA" in
     CA_NAME="Let's Encrypt"; CA_MARK="letsencrypt.org" ;;
   google)
     if [ -z "$EAB_KID" ] || [ -z "$EAB_HMAC" ]; then
-      die "برای --ca google باید --eab-kid و --eab-hmac را بدهید (از Google Cloud Certificate Manager، بخش Public CA)."
+      die "For --ca google, pass --eab-kid and --eab-hmac (from Google Cloud Certificate Manager, Public CA)."
     fi
     if [ "$STAGING" -eq 1 ]; then ACME_URL="https://dv.acme-v02.test-api.pki.goog/directory"
     else ACME_URL="https://dv.acme-v02.api.pki.goog/directory"; fi
     CA_NAME="Google Trust Services"; CA_MARK="pki.goog" ;;
-  *) die "مقدار --ca باید letsencrypt یا google باشد." ;;
+  *) die "--ca must be letsencrypt or google." ;;
 esac
 
 SITE_ROOT="/var/www/$DOMAIN"
@@ -981,31 +1362,31 @@ LIVE="/etc/letsencrypt/live/$DOMAIN"
 RENEW_CONF="/etc/letsencrypt/renewal/$DOMAIN.conf"
 TLS_PORT="${LOCAL_PORT:-443}"
 
-info "شروع نصب روی دامنه: $DOMAIN"
-if [ -n "$LOCAL_PORT" ]; then info "حالت لوکال: nginx روی 127.0.0.1:$LOCAL_PORT"; else info "حالت عمومی: nginx روی 80 و 443"; fi
+info "Starting install for domain: $DOMAIN"
+if [ -n "$LOCAL_PORT" ]; then info "Local mode: nginx on 127.0.0.1:$LOCAL_PORT"; else info "Public mode: nginx on ports 80 and 443"; fi
 
-# ============================ نصب پیش‌نیازها =================================
+# ============================ Prerequisites ==================================
 export DEBIAN_FRONTEND=noninteractive
 
 if [ "$AFTER_UPGRADE" -eq 1 ]; then
-  info "ادامه‌ی نصب بعد از ارتقای سیستم‌عامل"
+  info "Resuming the install after the OS upgrade"
   systemctl disable install-site-resume.service >/dev/null 2>&1 || true
 elif [ "$UPGRADE_OS" -eq 1 ]; then
   os_upgrade_flow
 fi
 
-info "نصب پیش‌نیازها"
-apt-get update -qq || warn "به‌روزرسانی فهرست بسته‌ها کامل نبود؛ ادامه می‌دهیم."
+info "Installing prerequisites"
+apt-get update -qq || warn "Package list update was incomplete; continuing."
 apt-get install -y -qq nginx certbot curl dnsutils openssl ca-certificates iproute2 gnupg
 
 if [ -z "$LOCAL_PORT" ] && [ "$NO_NGINX_REPO" -eq 0 ] && ! nginx_has_http3; then
-  install_nginx_official || warn "nginx رسمی نصب نشد؛ HTTP/3 ممکن است غیرفعال بماند."
+  install_nginx_official || warn "Official nginx was not installed; HTTP/3 may stay disabled."
 fi
 
-# بررسی وضعیت OpenSSL 3.5 و نصب خودکار در صورت نیاز
+# Check OpenSSL 3.5 and install it automatically if needed.
 if ! openssl_has_mlkem || ! nginx -V 2>&1 | grep -qE 'OpenSSL 3\.[5-9]'; then
   if [ "$NO_BUILD_OPENSSL" -eq 0 ]; then
-    install_openssl_pq || warn "کامپایل OpenSSL 3.5 انجام نشد؛ تبادل کلید پساکوانتومی غیرفعال می‌ماند."
+    install_openssl_pq || warn "Compiling OpenSSL 3.5 failed; post-quantum key exchange stays disabled."
   fi
 fi
 
@@ -1014,7 +1395,7 @@ if [ -z "$LOCAL_PORT" ]; then
   if nginx_has_http3; then
     H3_AVAIL=1
   else
-    warn "این nginx ماژول HTTP/3 ندارد؛ HTTP/3 غیرفعال می‌ماند."
+    warn "This nginx has no HTTP/3 module; HTTP/3 stays disabled."
   fi
 fi
 
@@ -1028,7 +1409,7 @@ port_owner() { ss -H -ltnp "sport = :$1" 2>/dev/null | sed -n 's/.*users:(("\([^
 for p in 80 "$TLS_PORT"; do
   owner=$(port_owner "$p")
   if [ -n "$owner" ] && [ "$owner" != "nginx" ]; then
-    die "پورت $p توسط «$owner» اشغال است. آن را آزاد کنید یا (برای TLS) از --local 8443 استفاده کنید."
+    die "Port $p is taken by '$owner'. Free it or (for TLS) use --local 8443."
   fi
 done
 
@@ -1037,9 +1418,12 @@ if [ -f /etc/nginx/conf.d/default.conf ] && grep -q 'server_name[[:space:]]*loca
   rm -f /etc/nginx/conf.d/default.conf
 fi
 ensure_sites_include
-printf 'server_tokens off;\n' > /etc/nginx/conf.d/00-selfsteal.conf
+rm -f /etc/nginx/conf.d/00-selfsteal.conf
+printf 'server_tokens off;\n' > /etc/nginx/conf.d/00-server-tokens.conf
+# Generous per-IP request limit: blunts floods, never blocks real readers.
+printf 'limit_req_zone $binary_remote_addr zone=sitelimit:10m rate=30r/s;\n' > /etc/nginx/conf.d/00-rate-limit.conf
 
-# ============================ فایروال ========================================
+# ============================ Firewall =======================================
 if [ "$NO_FW" -eq 0 ]; then
   TCP_PORTS=(80)
   if [ -z "$LOCAL_PORT" ]; then TCP_PORTS+=(443); fi
@@ -1052,7 +1436,7 @@ if [ "$NO_FW" -eq 0 ]; then
   if command -v ufw >/dev/null 2>&1 && [[ "$UFW_STATUS" == *"Status: active"* ]]; then
     for p in "${TCP_PORTS[@]}"; do ufw allow "$p/tcp" >/dev/null; done
     for p in "${UDP_PORTS[@]}"; do ufw allow "$p/udp" >/dev/null; done
-    ok "ufw: پورت‌ها باز شد"
+    ok "ufw: ports opened"
   elif command -v iptables >/dev/null 2>&1 && [[ -n "$IPT_RULES" ]] && [[ "$IPT_RULES" != *"-P INPUT ACCEPT"* ]]; then
     for p in "${TCP_PORTS[@]}"; do
       iptables -C INPUT -p tcp --dport "$p" -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport "$p" -j ACCEPT
@@ -1060,7 +1444,7 @@ if [ "$NO_FW" -eq 0 ]; then
     for p in "${UDP_PORTS[@]}"; do
       iptables -C INPUT -p udp --dport "$p" -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport "$p" -j ACCEPT
     done
-    ok "iptables: پورت‌ها باز شد"
+    ok "iptables: ports opened"
   fi
 fi
 
@@ -1068,62 +1452,65 @@ fi
 proceed_or_abort() {
   warn "$1"
   if [ "$FORCE" -eq 1 ]; then return 0; fi
+  if [ "$AUTO" -eq 1 ]; then
+    die "Non-interactive mode (--auto): refusing to continue. Fix the problem or re-run with --force."
+  fi
   if [ -t 0 ]; then
-    read -r -p "ادامه بدهم؟ [y/N] " ans
-    [[ "$ans" =~ ^[Yy]$ ]] || die "متوقف شد."
+    read -r -p "Continue? [y/N] " ans
+    [[ "$ans" =~ ^[Yy]$ ]] || die "Aborted."
   else
-    die "اجرای غیرتعاملی: مشکل را رفع کنید یا با --force ادامه دهید."
+    die "Non-interactive run: fix the problem or re-run with --force."
   fi
 }
 
-info "بررسی DNS"
+info "Checking DNS"
 SERVER_IP=$(curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null || curl -4 -fsS --max-time 8 https://ifconfig.me 2>/dev/null || true)
 DOMAIN_IP=$(dig +short A "$DOMAIN" @1.1.1.1 | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n1 || true)
-echo "    IP سرور: ${SERVER_IP:-نامشخص} | رکورد A دامنه: ${DOMAIN_IP:-ندارد}"
+echo "    Server IP: ${SERVER_IP:-unknown} | Domain A record: ${DOMAIN_IP:-none}"
 if [ -z "$DOMAIN_IP" ]; then
-  proceed_or_abort "برای $DOMAIN رکورد A پیدا نشد."
+  proceed_or_abort "No A record found for $DOMAIN."
 elif [ -n "$SERVER_IP" ] && [ "$SERVER_IP" != "$DOMAIN_IP" ]; then
-  proceed_or_abort "رکورد A با IP این سرور یکی نیست. اگر از کلودفلر استفاده می‌کنید Proxy را خاموش کنید (DNS only)."
+  proceed_or_abort "The A record does not point to this server. If you use Cloudflare, turn the proxy off (DNS only)."
 fi
 DOMAIN_IP6=$(dig +short AAAA "$DOMAIN" @1.1.1.1 | grep -E '^[0-9a-f:]+$' | head -n1 || true)
 if [ -n "$DOMAIN_IP6" ]; then
   SERVER_IP6=$(curl -6 -fsS --max-time 6 https://api6.ipify.org 2>/dev/null || true)
   if [ "${SERVER_IP6,,}" != "${DOMAIN_IP6,,}" ]; then
-    proceed_or_abort "دامنه رکورد AAAA ($DOMAIN_IP6) دارد که به این سرور اشاره نمی‌کند؛ حذفش کنید."
+    proceed_or_abort "The domain has an AAAA record ($DOMAIN_IP6) that does not point to this server; remove it."
   fi
 fi
 
-# ============================ حذف دامنه قبلی و جلوگیری از تداخل ==============
+# ============================ Replace old domain, avoid clashes ==============
 if [ -n "$REPLACE_DOMAIN" ]; then
   remove_site "$REPLACE_DOMAIN"
 fi
 disable_other_managed "$DOMAIN"
 
-# ============================ ساخت فایل‌های وب‌سایت =========================
+# ============================ Build the website ==============================
 mkdir -p "$ACME_ROOT"
 if [ ! -f "$SITE_ROOT/index.html" ] || [ "$OVERWRITE" -eq 1 ]; then
   write_site
 else
-  warn "سایت از قبل وجود دارد؛ محتوای آن دست نخورد."
+  warn "The site already exists; its content was left untouched."
 fi
 
-# ============================ دریافت گواهی SSL ===============================
+# ============================ Get the SSL certificate ========================
 rm -f /etc/letsencrypt/renewal-hooks/pre/stop-nginx.sh /etc/letsencrypt/renewal-hooks/post/start-nginx.sh
 
 NEED_CERT=1; FORCE_RENEW=0
 if [ -s "$LIVE/fullchain.pem" ] && openssl x509 -checkend 2592000 -noout -in "$LIVE/fullchain.pem" >/dev/null 2>&1; then
   if grep -qs '^authenticator = webroot' "$RENEW_CONF" && grep -qs "$CA_MARK" "$RENEW_CONF"; then
-    NEED_CERT=0; ok "گواهی معتبر از قبل وجود دارد"
+    NEED_CERT=0; ok "A valid certificate already exists"
   else
-    FORCE_RENEW=1; warn "گواهی قبلی با تنظیمات دیگری صادر شده؛ دوباره صادر می‌شود."
+    FORCE_RENEW=1; warn "The existing certificate was issued with different settings; it will be reissued."
   fi
 fi
 
 if [ "$NEED_CERT" -eq 1 ]; then
-  info "دریافت گواهی SSL از $CA_NAME"
+  info "Getting an SSL certificate from $CA_NAME"
   HTTP_ONLY_CONF
   ln -sf "$CONF" "/etc/nginx/sites-enabled/$DOMAIN"
-  nginx -t || die "کانفیگ اولیه nginx خطا دارد."
+  nginx -t || die "The initial nginx config has errors."
   systemctl enable --now nginx >/dev/null 2>&1
   systemctl reload nginx
 
@@ -1132,50 +1519,62 @@ if [ "$NEED_CERT" -eq 1 ]; then
   if [ "$CA" = google ]; then
     CB+=(--server "$ACME_URL" --eab-kid "$EAB_KID" --eab-hmac-key "$EAB_HMAC")
   elif [ "$STAGING" -eq 1 ]; then
-    CB+=(--staging); warn "گواهی آزمایشی است."
+    CB+=(--staging); warn "This is a staging certificate."
   fi
   if [ "$FORCE_RENEW" -eq 1 ]; then CB+=(--force-renewal); fi
 
   CERT_OK=0
   for i in 1 2 3; do
     if "${CB[@]}"; then CERT_OK=1; break; fi
-    warn "تلاش $i ناموفق بود؛ ۸ ثانیه دیگر دوباره تلاش می‌شود..."; sleep 8
+    warn "Attempt $i failed; retrying in 8 seconds..."; sleep 8
   done
   if [ "$CERT_OK" -ne 1 ] || [ ! -s "$LIVE/fullchain.pem" ]; then
-    die "دریافت SSL ناموفق بود. رکورد A، باز بودن پورت ۸۰ و تنظیمات EAB (در صورت استفاده از Google) را چک کنید."
+    die "Getting the SSL certificate failed. Check the A record, that port 80 is open, and the EAB settings (if using Google)."
   fi
 fi
 
-# ============================ کانفیگ نهایی nginx =============================
-info "نوشتن کانفیگ نهایی nginx"
-PQ_ON=1; H3_ON=$H3_AVAIL
+# ============================ Final nginx config =============================
+# Try features one by one and drop the ones nginx rejects (same graceful
+# fallback as before, now also for OCSP stapling). The attempt counter stops
+# the loop if writing the config itself keeps failing.
+info "Writing the final nginx config"
+PQ_ON=1; H3_ON=$H3_AVAIL; OCSP_ON=1
 ln -sf "$CONF" "/etc/nginx/sites-enabled/$DOMAIN"
 
-until write_nginx_conf "$PQ_ON" "$H3_ON" && nginx -t >/tmp/nginx-test.log 2>&1; do
+attempts=0
+until write_nginx_conf "$PQ_ON" "$H3_ON" "$OCSP_ON" && nginx -t >/tmp/nginx-test.log 2>&1; do
+  attempts=$((attempts + 1))
+  if [ "$attempts" -ge 4 ]; then
+    cat /tmp/nginx-test.log >&2
+    die "nginx config is invalid."
+  fi
   if [ "$PQ_ON" -eq 1 ]; then
-    warn "کانفیگ با X25519MLKEM768 پذیرفته نشد؛ بدون آن ادامه می‌دهیم."
+    warn "Config with X25519MLKEM768 was rejected; continuing without it."
     PQ_ON=0
   elif [ "$H3_ON" -eq 1 ]; then
-    warn "کانفیگ با HTTP/3 پذیرفته نشد؛ بدون آن ادامه می‌دهیم."
+    warn "Config with HTTP/3 was rejected; continuing without it."
     H3_ON=0
+  elif [ "$OCSP_ON" -eq 1 ]; then
+    warn "Config with OCSP stapling was rejected; continuing without it."
+    OCSP_ON=0
   else
     cat /tmp/nginx-test.log >&2
-    die "کانفیگ nginx خطا دارد."
+    die "nginx config is invalid."
   fi
 done
 rm -f /tmp/nginx-test.log /tmp/nginx-check.log
-PQ_OK=$PQ_ON; H3_OK=$H3_ON
+PQ_OK=$PQ_ON; H3_OK=$H3_ON; OCSP_OK=$OCSP_ON
 
 systemctl enable --now nginx >/dev/null 2>&1
 systemctl reload nginx
-ok "nginx آماده است"
+ok "nginx is ready"
 
 write_security
 chown -R www-data:www-data "$SITE_ROOT" "$ACME_ROOT"
 find "$SITE_ROOT" -type d -exec chmod 755 {} +
 find "$SITE_ROOT" -type f -exec chmod 644 {} +
 
-# ============================ تمدید خودکار ===================================
+# ============================ Automatic renewal ==============================
 mkdir -p /etc/letsencrypt/renewal-hooks/deploy
 cat > /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh <<'EOF'
 #!/bin/sh
@@ -1185,14 +1584,15 @@ chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
 systemctl enable --now certbot.timer >/dev/null 2>&1 || true
 
 if [ "$NO_DRY" -eq 0 ] && [ "$STAGING" -eq 0 ]; then
-  info "تست تمدید خودکار (dry-run)"
-  if ! certbot renew --cert-name "$DOMAIN" --dry-run >/dev/null 2>&1; then
-    warn "تست تمدید ناموفق بود؛ لاگ: /var/log/letsencrypt/letsencrypt.log"
+  info "Testing automatic renewal (dry-run, 120s timeout)"
+  # The dry-run used to run without a timeout and could hang forever.
+  if ! timeout 120 certbot renew --cert-name "$DOMAIN" --dry-run >/dev/null 2>&1; then
+    warn "Renewal dry-run did not succeed (this is only a test; the real certificate is installed). Log: /var/log/letsencrypt/letsencrypt.log"
   fi
 fi
 
-# ============================ تأیید خودکار سرویس ============================
-info "تأیید خودکار سرویس"
+# ============================ Automatic service check ========================
+info "Verifying the service"
 if [ -n "$LOCAL_PORT" ]; then
   TEST_HOST="127.0.0.1"; TEST_PORT="$LOCAL_PORT"
 else
@@ -1229,61 +1629,76 @@ show_check() {
 
 echo
 show_check "$TLS13" "TLS 1.3"
-show_check "$H2OK" "HTTP/2 (نسخه‌ی پاسخ: ${H2_VER:-نامشخص})"
-show_check "$CERTOK" "گواهی معتبر از $CA_NAME"
-show_check "$ADV" "HTTP/3 اعلام شده در Alt-Svc"
+show_check "$H2OK" "HTTP/2 (response version: ${H2_VER:-unknown})"
+show_check "$CERTOK" "Valid certificate from $CA_NAME"
+show_check "$ADV" "HTTP/3 announced in Alt-Svc"
 if [ -n "$LOCAL_PORT" ]; then
-  echo " — HTTP/3 در حالت لوکال غیرفعال است"
+  echo " — HTTP/3 is disabled in local mode"
 elif [ -n "$H3_REAL" ]; then
-  show_check "$H3R" "HTTP/3 واقعی با curl (نسخه‌ی پاسخ: $H3_REAL)"
+  show_check "$H3R" "Real HTTP/3 test with curl (response version: $H3_REAL)"
 else
-  echo " — curl این سیستم HTTP/3 ندارد؛ تست واقعی انجام نشد"
+  echo " — this system's curl has no HTTP/3; real test skipped"
 fi
-show_check "$SECOK" "صفحه‌ی امنیت /security (کد HTTP: ${SEC_CODE:-نامشخص})"
+show_check "$SECOK" "Security page /security (HTTP code: ${SEC_CODE:-unknown})"
 echo
 
 if [ "$ADV" -eq 1 ] && [ "$H3R" -eq 0 ] && [ -z "$LOCAL_PORT" ]; then
-  warn "اگر HTTP/3 از اینترنت کار نمی‌کند، UDP 443 را در فایروال ابری یا پنل سرور باز کنید."
+  warn "If HTTP/3 does not work from the internet, open UDP 443 in the cloud firewall or server panel."
 fi
 
-# ============================ پاکسازی بعد از ارتقا ===========================
+# ============================ Cleanup after upgrade ==========================
 if [ "$AFTER_UPGRADE" -eq 1 ]; then
   rm -f "$RESUME_UNIT" "$OS_RUNNER"
   systemctl daemon-reload || true
-  ok "ادامه‌ی نصب بعد از ارتقا کامل شد"
+  ok "Resume after the OS upgrade finished"
 fi
 
-# ============================ خلاصه =========================================
-SHORT_ID=$(openssl rand -hex 8)
+# ============================ Summary ========================================
 mark() { if [ "$1" -eq 1 ]; then echo "✔"; else echo "✘"; fi; }
 pq_txt="✘"; if [ "$PQ_OK" -eq 1 ]; then pq_txt="✔"; fi
-h3_line="✘"; if [ "$ADV" -eq 1 ]; then h3_line="✔ (اعلام شده)"; fi
-if [ -n "$H3_REAL" ] && [ "$H3R" -eq 1 ]; then h3_line="✔ (تست واقعی موفق)"; fi
+ocsp_txt="✘"; if [ "$OCSP_OK" -eq 1 ]; then ocsp_txt="✔"; fi
+h3_line="✘"; if [ "$ADV" -eq 1 ]; then h3_line="✔ (announced)"; fi
+if [ -n "$H3_REAL" ] && [ "$H3R" -eq 1 ]; then h3_line="✔ (real test passed)"; fi
 
 cat <<EOF
 
 ${G}==============================================================${N}
- ✅ نصب تمام شد  →  https://$DOMAIN
+ ✅ Install finished  →  https://$DOMAIN
 ${G}==============================================================${N}
  nginx              : $(nginx_version)
  OpenSSL            : $(openssl version | awk '{print $2}')
  TLS 1.3            : $(mark "$TLS13")
  HTTP/2             : $(mark "$H2OK")
  X25519MLKEM768     : $pq_txt
+ OCSP stapling      : $ocsp_txt
+ Rate limiting      : ✔ (30 req/s per IP, burst 60)
  HTTP/3 (QUIC)      : $h3_line
- گواهی              : $CA_NAME ($(mark "$CERTOK"))
- صفحه وضعیت         : https://$DOMAIN/security
+ Certificate        : $CA_NAME ($(mark "$CERTOK"))
+ Status page        : https://$DOMAIN/security
+EOF
 
- تنظیمات Reality:
+# The Xray Reality block is only a template. Print it only when Xray is
+# actually installed; otherwise say so in one line (v8 printed it always,
+# with a random shortId and a "<private key>" placeholder, even though
+# this script never installs Xray).
+if systemctl is-active --quiet xray 2>/dev/null || [ -x /usr/local/bin/xray ] || [ -x /usr/bin/xray ]; then
+  SHORT_ID=$(openssl rand -hex 8)
+  cat <<EOF
+
+ Xray Reality settings (Xray detected on this server):
 
    "realitySettings": {
      "show": false,
      "dest": "127.0.0.1:$TLS_PORT",
      "xver": 0,
      "serverNames": ["$DOMAIN"],
-     "privateKey": "<کلید خصوصی>",
+     "privateKey": "<private key>",
      "shortIds": ["$SHORT_ID"]
    }
 
- کلاینت: SNI = $DOMAIN | fingerprint = chrome | flow = xtls-rprx-vision
+ Client: SNI = $DOMAIN | fingerprint = chrome | flow = xtls-rprx-vision
 EOF
+else
+  echo
+  echo " Xray Reality     : not installed — optional template only; install and configure Xray separately if you need it."
+fi
