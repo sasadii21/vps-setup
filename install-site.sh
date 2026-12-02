@@ -536,7 +536,13 @@ CSS
     p_img=""
     if [ -n "$p_poster" ]; then
       p_dest="$SITE_ROOT/assets/posters/$p_slug.jpg"
-      if curl -fsSL --max-time 30 -H 'Accept: image/jpeg' -o "$p_dest" "$p_poster" 2>/dev/null \
+      # Reuse a valid poster already on disk (faster re-runs; also lets an
+      # operator place a file by hand when a host blocks the server's IP).
+      if [ -s "$p_dest" ] \
+         && [ "$(stat -c%s "$p_dest" 2>/dev/null || echo 0)" -gt 5000 ] \
+         && [ "$(head -c 2 "$p_dest" | od -An -tx1 | tr -d ' \n')" = "ffd8" ]; then
+        p_img="/assets/posters/$p_slug.jpg"
+      elif curl -fsSL --max-time 30 -H 'Accept: image/jpeg' -o "$p_dest" "$p_poster" 2>/dev/null \
          && [ "$(stat -c%s "$p_dest" 2>/dev/null || echo 0)" -gt 5000 ] \
          && [ "$(head -c 2 "$p_dest" | od -An -tx1 | tr -d ' \n')" = "ffd8" ]; then
         p_img="/assets/posters/$p_slug.jpg"
