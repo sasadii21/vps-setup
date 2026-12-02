@@ -56,9 +56,10 @@ EOF
 
 # ============================ Site content ===================================
 # NOTE: the generated site is a Persian movie/series download site. All
-# posters are self-made stylised placeholders (CSS gradients + inline SVG +
-# title text). No copyrighted images are downloaded and no media files are
-# served. Titles are plain text. Download buttons lead to per-title download
+# posters are real poster art (TMDB / Wikipedia / poster sites), hotlinked
+# as a CSS background layer over a gradient placeholder (shown if an image
+# fails). No media files are downloaded or served. Download buttons lead to
+# per-title download
 # pages that list qualities; quality pages show file details and the direct
 # link as text only.
 
@@ -78,23 +79,23 @@ GENRES=(
 # Titles: slug|Persian title|English title|kind|year (display)|genre slug|
 #         duration|rating|director|synopsis|quality|sort year (Gregorian)
 TITLES=(
-  "separation|جدایی نادر از سیمین|A Separation|movie|۱۳۹۰|drama|۱۲۳ دقیقه|8.3|اصغر فرهادی|زوجی در آستانه جدایی بر سر مهاجرت و نگهداری از پدر بیمار، درگیر ماجرایی می‌شوند که زندگی چند خانواده را به هم گره می‌زند.|BluRay 1080p|2011"
-  "forushande|فروشنده|The Salesman|movie|۱۳۹۵|drama|۱۲۵ دقیقه|7.8|اصغر فرهادی|زوجی جوان پس از جابه‌جایی به خانه‌ای جدید، با حادثه‌ای روبه‌رو می‌شوند که رابطه‌شان را زیر و رو می‌کند.|BluRay 1080p|2016"
-  "metri|متری شیش و نیم|Just 6.5|movie|۱۳۹۷|crime|۱۳۱ دقیقه|7.9|سعید روستایی|پلیس مبارزه با مواد مخدر در تعقیب یک قاچاقچی بزرگ است و در این مسیر با لایه‌های پنهان شهر روبه‌رو می‌شود.|BluRay 1080p|2018"
-  "ghahreman|قهرمان|A Hero|movie|۱۴۰۰|drama|۱۲۷ دقیقه|7.5|اصغر فرهادی|مردی که برای مرخصی کوتاه از زندان بیرون آمده، با پیدا کردن یک کیف پول تصمیمی می‌گیرد که زندگی‌اش را عوض می‌کند.|BluRay 1080p|2021"
-  "shawshank|رستگاری در شاوشنک|The Shawshank Redemption|movie|1994|drama|۱۴۲ دقیقه|9.3|فرانک دارابونت|بانکداری که به ناحق به زندان افتاده، در طول بیست سال با امید و صبر، راهی برای آزادی پیدا می‌کند.|BluRay 1080p|1994"
-  "inception|تلقین|Inception|movie|2010|scifi|۱۴۸ دقیقه|8.8|کریستوفر نولان|دزدی که به خواب دیگران نفوذ می‌کند، مأموریتی غیرممکن می‌گیرد: کاشتن یک ایده در ذهن یک نفر.|BluRay 1080p|2010"
-  "interstellar|میان‌ستاره‌ای|Interstellar|movie|2014|scifi|۱۶۹ دقیقه|8.7|کریستوفر نولان|گروهی از فضانوردان از یک کرم‌چاله می‌گذرند تا برای بشریت در حال نابودی، خانه‌ای تازه پیدا کنند.|BluRay 1080p|2014"
-  "dark-knight|شوالیه تاریکی|The Dark Knight|movie|2008|action|۱۵۲ دقیقه|9.0|کریستوفر نولان|بتمن با جوکر روبه‌رو می‌شود؛ دشمنی که می‌خواهد گاتهام را به آشوب بکشد و قهرمان را به مرز شکست ببرد.|BluRay 1080p|2008"
-  "parasite|انگل|Parasite|movie|2019|crime|۱۳۲ دقیقه|8.5|بونگ جون هو|خانواده‌ای فقیر با نقشه‌ای زیرکانه وارد زندگی خانواده‌ای ثروتمند می‌شوند؛ تا وقتی که رازی قدیمی همه‌چیز را به هم می‌ریزد.|BluRay 1080p|2019"
-  "joker|جوکر|Joker|movie|2019|crime|۱۲۲ دقیقه|8.4|تاد فیلیپس|کمدینی شکست‌خورده در گاتهام، پس از سال‌ها تحقیر، آرام‌آرام به چهره‌ای بدل می‌شود که شهر را می‌لرزاند.|BluRay 1080p|2019"
-  "breaking-bad|بریکینگ بد|Breaking Bad|series|2008|crime|۵ فصل|9.5|وینس گیلیگان|معلم شیمی که سرطان گرفته، برای تأمین آینده خانواده‌اش وارد دنیای ساخت مواد مخدر می‌شود و به قدرتمندترین چهره آن بدل می‌گردد.|WEB-DL 1080p|2008"
-  "game-of-thrones|بازی تاج‌وتخت|Game of Thrones|series|2011|fantasy|۸ فصل|9.2|دیوید بنیاف و دی. بی. وایس|خاندان‌های بزرگ وستروس بر سر تخت آهنین می‌جنگند، در حالی که خطری باستانی از شمال نزدیک می‌شود.|WEB-DL 1080p|2011"
-  "money-heist|خانه کاغذی|Money Heist|series|2017|crime|۵ فصل|8.2|آلکس پینا|گروهی سارق با نقشه‌ای دقیق به ضرابخانه سلطنتی اسپانیا حمله می‌کنند و بزرگ‌ترین سرقت تاریخ را رقم می‌زنند.|WEB-DL 1080p|2017"
-  "last-of-us|آخرین بازمانده|The Last of Us|series|2023|horror|۲ فصل|8.8|کریگ مازن و نیل دراکمن|بیست سال پس از فروپاشی تمدن، مردی خشن باید دختری را که شاید کلید نجات بشریت است، از دل آمریکا عبور دهد.|WEB-DL 1080p|2023"
-  "soul|روح|Soul|movie|2020|animation|۱۰۰ دقیقه|8.0|پیت داکتر|معلم موسیقی که زندگی‌اش را وقف جاز کرده، در آستانه بزرگ‌ترین اجرای عمرش حادثه‌ای برایش رخ می‌دهد و نگاهش به زندگی عوض می‌شود.|BluRay 1080p|2020"
-  "intouchables|دست‌نیافتنی‌ها|The Intouchables|movie|2011|comedy|۱۱۲ دقیقه|8.5|اولیویه ناکاش و اریک تولدانو|مرد ثروتمند و ویلچرنشینی، پرستاری از حاشیه شهر استخدام می‌کند و دوستی عجیبی میانشان شکل می‌گیرد.|BluRay 1080p|2011"
-  "dune|تلماسه|Dune|movie|2021|adventure|۱۵۵ دقیقه|8.0|دنی ویلنوو|پل آتریدس به سیاره بیابانی آراکیس می‌رود، جایی که سرنوشت او با گران‌بهاترین ماده کهکشان گره خورده است.|BluRay 1080p|2021"
+  "separation|جدایی نادر از سیمین|A Separation|movie|۱۳۹۰|drama|۱۲۳ دقیقه|8.3|اصغر فرهادی|زوجی در آستانه جدایی بر سر مهاجرت و نگهداری از پدر بیمار، درگیر ماجرایی می‌شوند که زندگی چند خانواده را به هم گره می‌زند.|BluRay 1080p|2011|https://www.dvdsreleasedates.com/posters/800/A/A-Separation-2011-movie-poster.jpg"
+  "forushande|فروشنده|The Salesman|movie|۱۳۹۵|drama|۱۲۵ دقیقه|7.8|اصغر فرهادی|زوجی جوان پس از جابه‌جایی به خانه‌ای جدید، با حادثه‌ای روبه‌رو می‌شوند که رابطه‌شان را زیر و رو می‌کند.|BluRay 1080p|2016|https://www.cinemaclock.com/images/posters/1000x1500/64/the-salesman-2016-poster.jpg"
+  "metri|متری شیش و نیم|Just 6.5|movie|۱۳۹۷|crime|۱۳۱ دقیقه|7.9|سعید روستایی|پلیس مبارزه با مواد مخدر در تعقیب یک قاچاقچی بزرگ است و در این مسیر با لایه‌های پنهان شهر روبه‌رو می‌شود.|BluRay 1080p|2018|https://image.tmdb.org/t/p/w500/ujNhy2Vu7S1FHuwePMIYMkIbGTj.jpg"
+  "ghahreman|قهرمان|A Hero|movie|۱۴۰۰|drama|۱۲۷ دقیقه|7.5|اصغر فرهادی|مردی که برای مرخصی کوتاه از زندان بیرون آمده، با پیدا کردن یک کیف پول تصمیمی می‌گیرد که زندگی‌اش را عوض می‌کند.|BluRay 1080p|2021|https://upload.wikimedia.org/wikipedia/en/8/8d/A_Hero_Farhadi.jpg"
+  "shawshank|رستگاری در شاوشنک|The Shawshank Redemption|movie|1994|drama|۱۴۲ دقیقه|9.3|فرانک دارابونت|بانکداری که به ناحق به زندان افتاده، در طول بیست سال با امید و صبر، راهی برای آزادی پیدا می‌کند.|BluRay 1080p|1994|https://image.tmdb.org/t/p/w500/9cqNxx0GxF0bflZmeSMuL5tnGzr.jpg"
+  "inception|تلقین|Inception|movie|2010|scifi|۱۴۸ دقیقه|8.8|کریستوفر نولان|دزدی که به خواب دیگران نفوذ می‌کند، مأموریتی غیرممکن می‌گیرد: کاشتن یک ایده در ذهن یک نفر.|BluRay 1080p|2010|https://image.tmdb.org/t/p/w500/ljsZTbVsrQSqZgWeep2B1QiDKuh.jpg"
+  "interstellar|میان‌ستاره‌ای|Interstellar|movie|2014|scifi|۱۶۹ دقیقه|8.7|کریستوفر نولان|گروهی از فضانوردان از یک کرم‌چاله می‌گذرند تا برای بشریت در حال نابودی، خانه‌ای تازه پیدا کنند.|BluRay 1080p|2014|https://image.tmdb.org/t/p/w500/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg"
+  "dark-knight|شوالیه تاریکی|The Dark Knight|movie|2008|action|۱۵۲ دقیقه|9.0|کریستوفر نولان|بتمن با جوکر روبه‌رو می‌شود؛ دشمنی که می‌خواهد گاتهام را به آشوب بکشد و قهرمان را به مرز شکست ببرد.|BluRay 1080p|2008|https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg"
+  "parasite|انگل|Parasite|movie|2019|crime|۱۳۲ دقیقه|8.5|بونگ جون هو|خانواده‌ای فقیر با نقشه‌ای زیرکانه وارد زندگی خانواده‌ای ثروتمند می‌شوند؛ تا وقتی که رازی قدیمی همه‌چیز را به هم می‌ریزد.|BluRay 1080p|2019|https://image.tmdb.org/t/p/w500/7IiTTgloJzvGI1TAYymCfbfl3vT.jpg"
+  "joker|جوکر|Joker|movie|2019|crime|۱۲۲ دقیقه|8.4|تاد فیلیپس|کمدینی شکست‌خورده در گاتهام، پس از سال‌ها تحقیر، آرام‌آرام به چهره‌ای بدل می‌شود که شهر را می‌لرزاند.|BluRay 1080p|2019|https://image.tmdb.org/t/p/w500/udDclJoHjfjb8Ekgsd4FDteOkCU.jpg"
+  "breaking-bad|بریکینگ بد|Breaking Bad|series|2008|crime|۵ فصل|9.5|وینس گیلیگان|معلم شیمی که سرطان گرفته، برای تأمین آینده خانواده‌اش وارد دنیای ساخت مواد مخدر می‌شود و به قدرتمندترین چهره آن بدل می‌گردد.|WEB-DL 1080p|2008|https://image.tmdb.org/t/p/w500/anFx9aTOOYqgS3v7x3R84Kz67ly.jpg"
+  "game-of-thrones|بازی تاج‌وتخت|Game of Thrones|series|2011|fantasy|۸ فصل|9.2|دیوید بنیاف و دی. بی. وایس|خاندان‌های بزرگ وستروس بر سر تخت آهنین می‌جنگند، در حالی که خطری باستانی از شمال نزدیک می‌شود.|WEB-DL 1080p|2011|https://image.tmdb.org/t/p/w500/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg"
+  "money-heist|خانه کاغذی|Money Heist|series|2017|crime|۵ فصل|8.2|آلکس پینا|گروهی سارق با نقشه‌ای دقیق به ضرابخانه سلطنتی اسپانیا حمله می‌کنند و بزرگ‌ترین سرقت تاریخ را رقم می‌زنند.|WEB-DL 1080p|2017|https://image.tmdb.org/t/p/w500/reEMJA1uzscCbkpeRJeTT2bjqUp.jpg"
+  "last-of-us|آخرین بازمانده|The Last of Us|series|2023|horror|۲ فصل|8.8|کریگ مازن و نیل دراکمن|بیست سال پس از فروپاشی تمدن، مردی خشن باید دختری را که شاید کلید نجات بشریت است، از دل آمریکا عبور دهد.|WEB-DL 1080p|2023|https://image.tmdb.org/t/p/w500/dmo6TYuuJgaYinXBPjrgG9mB5od.jpg"
+  "soul|روح|Soul|movie|2020|animation|۱۰۰ دقیقه|8.0|پیت داکتر|معلم موسیقی که زندگی‌اش را وقف جاز کرده، در آستانه بزرگ‌ترین اجرای عمرش حادثه‌ای برایش رخ می‌دهد و نگاهش به زندگی عوض می‌شود.|BluRay 1080p|2020|https://image.tmdb.org/t/p/w500/hm58Jw4Lw8OIeECIq5qyPYhAeRJ.jpg"
+  "intouchables|دست‌نیافتنی‌ها|The Intouchables|movie|2011|comedy|۱۱۲ دقیقه|8.5|اولیویه ناکاش و اریک تولدانو|مرد ثروتمند و ویلچرنشینی، پرستاری از حاشیه شهر استخدام می‌کند و دوستی عجیبی میانشان شکل می‌گیرد.|BluRay 1080p|2011|https://upload.wikimedia.org/wikipedia/en/9/93/The_Intouchables.jpg"
+  "dune|تلماسه|Dune|movie|2021|adventure|۱۵۵ دقیقه|8.0|دنی ویلنوو|پل آتریدس به سیاره بیابانی آراکیس می‌رود، جایی که سرنوشت او با گران‌بهاترین ماده کهکشان گره خورده است.|BluRay 1080p|2021|https://image.tmdb.org/t/p/w500/v1tRXZ4JtD2Iv6fjkPvT4GiwslV.jpg"
 )
 
 # Persian name of a genre slug.
@@ -139,7 +140,7 @@ title_record() {
 titles_newest() {
   local t slug _ _ _ _ _ _ _ _ _ _ sy
   for t in "${TITLES[@]}"; do
-    IFS='|' read -r slug _ _ _ _ _ _ _ _ _ _ sy <<< "$t"
+    IFS='|' read -r slug _ _ _ _ _ _ _ _ _ _ sy _ <<< "$t"
     printf '%s|%s\n' "$sy" "$slug"
   done | sort -t'|' -k1,1nr | cut -d'|' -f2
 }
@@ -153,25 +154,31 @@ titles_popular() {
   done | sort -t'|' -k1,1nr | cut -d'|' -f2
 }
 
-# Self-made poster placeholder: CSS gradient + inline SVG + title text.
-# No external image is used. Args: slug fa-title en-title year genre-slug [large]
+# Real poster art as a CSS background layer over the genre gradient; if the
+# image fails to load, the gradient placeholder still shows. The play icon is
+# only drawn for the placeholder. Args: slug fa-title en-title year genre-slug [large] [poster-url]
 poster_html() {
   local grad c1 c2
   grad=$(genre_gradient "$5")
   c1="${grad%%|*}"; c2="${grad##*|}"
   local cls="poster"
   if [ "${6:-}" = "large" ]; then cls="poster poster-lg"; fi
-  printf '<span class="%s" style="background:linear-gradient(135deg,%s,%s)"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="6" fill="rgba(255,255,255,.14)"/><circle cx="32" cy="32" r="13" fill="rgba(255,255,255,.22)"/><path d="M28 24l14 8-14 8z" fill="#fff"/><rect x="12" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="12" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/></svg><span class="poster-title">%s</span><span class="poster-en">%s · %s</span></span>' \
-    "$cls" "$c1" "$c2" "$2" "$3" "$4"
+  if [ -n "${7:-}" ]; then
+    printf '<span class="%s" style="background:linear-gradient(180deg,rgba(0,0,0,0) 55%%,rgba(0,0,0,.6)),url(%s) center/cover no-repeat,linear-gradient(135deg,%s,%s)"><span class="poster-title">%s</span><span class="poster-en">%s · %s</span></span>' \
+      "$cls" "$7" "$c1" "$c2" "$2" "$3" "$4"
+  else
+    printf '<span class="%s" style="background:linear-gradient(135deg,%s,%s)"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="6" fill="rgba(255,255,255,.14)"/><circle cx="32" cy="32" r="13" fill="rgba(255,255,255,.22)"/><path d="M28 24l14 8-14 8z" fill="#fff"/><rect x="12" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="12" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/></svg><span class="poster-title">%s</span><span class="poster-en">%s · %s</span></span>' \
+      "$cls" "$c1" "$c2" "$2" "$3" "$4"
+  fi
 }
 
 # One grid card for a title slug.
 title_card() {
   local rec slug fa en kind year genre dur rating _ _ _
   rec=$(title_record "$1"); [ -n "$rec" ] || return 0
-  IFS='|' read -r slug fa en kind year genre dur rating _ _ _ <<< "$rec"
+  IFS='|' read -r slug fa en kind year genre dur rating _ _ _ _ poster <<< "$rec"
   printf '<a class="card" href="/title/%s.html">%s<span class="card-body"><strong>%s</strong><small>%s · %s · ★ %s</small><span class="kind">%s</span></span></a>\n' \
-    "$slug" "$(poster_html "$slug" "$fa" "$en" "$year" "$genre")" "$fa" "$year" "$(genre_name "$genre")" "$rating" "$([ "$kind" = series ] && echo "سریال" || echo "فیلم")"
+    "$slug" "$(poster_html "$slug" "$fa" "$en" "$year" "$genre" "" "$poster")" "$fa" "$year" "$(genre_name "$genre")" "$rating" "$([ "$kind" = series ] && echo "سریال" || echo "فیلم")"
 }
 
 layout() {
@@ -211,7 +218,7 @@ HEAD
     cat <<TAIL
 </main>
 <footer class="site-footer"><div class="wrap foot">
-  <span>© $(date +%Y) $DOMAIN — دانلود فیلم و سریال با دوبله و زیرنویس فارسی</span>
+  <span>© $(date +%Y) $DOMAIN — دانلود فیلم و سریال با دوبله و زیرنویس فارسی · منبع پوسترها: TMDB و ویکی‌پدیا</span>
   <span><a href="/about">درباره</a> · <a href="/contact">تماس</a> · <a href="/privacy">حریم خصوصی</a> · <a href="/security">امنیت</a> · <a href="/feed.xml">RSS</a> · <a href="/sitemap.xml">نقشه سایت</a> · <a href="/.well-known/security.txt">security.txt</a></span>
 </div></footer>
 </body>
@@ -247,16 +254,16 @@ EOF
 
 # Detail page for one title.
 write_title_page() {
-  local rec slug fa en kind year genre dur rating director synopsis quality
+  local rec slug fa en kind year genre dur rating director synopsis quality poster
   rec=$(title_record "$1"); [ -n "$rec" ] || return 0
-  IFS='|' read -r slug fa en kind year genre dur rating director synopsis quality _ <<< "$rec"
+  IFS='|' read -r slug fa en kind year genre dur rating director synopsis quality _ poster <<< "$rec"
   local kind_fa="فیلم"; [ "$kind" = series ] && kind_fa="سریال"
   local list_path="/movies/"; [ "$kind" = series ] && list_path="/series/"
   layout "title/$slug.html" "$fa | $DOMAIN" "$synopsis" "/title/$slug.html" 0 <<EOF
 <article class="detail">
 <p class="crumb"><a href="/">خانه</a> / <a href="$list_path">$kind_fa‌ها</a> / <a href="/genre/$genre/">$(genre_name "$genre")</a></p>
 <div class="detail-top">
-$(poster_html "$slug" "$fa" "$en" "$year" "$genre" large)
+$(poster_html "$slug" "$fa" "$en" "$year" "$genre" large "$poster")
 <div class="detail-info">
 <h1>$fa</h1>
 <p class="en-title">$en ($year)</p>
@@ -518,10 +525,10 @@ CSS
 SVG
 
   # Featured title = highest rated.
-  local feat_slug feat_rec feat_fa feat_en feat_year feat_genre feat_syn
+  local feat_slug feat_rec feat_fa feat_en feat_year feat_genre feat_syn feat_poster
   feat_slug=$(titles_popular | head -n1)
   feat_rec=$(title_record "$feat_slug")
-  IFS='|' read -r _ feat_fa feat_en _ feat_year feat_genre _ _ _ feat_syn _ <<< "$feat_rec"
+  IFS='|' read -r _ feat_fa feat_en _ feat_year feat_genre _ _ _ feat_syn _ _ feat_poster <<< "$feat_rec"
 
   layout index.html "دانلود فیلم و سریال با دوبله فارسی | $DOMAIN" "دانلود فیلم و سریال با دوبله و زیرنویس فارسی، کیفیت 480p و 720p و 1080p." "/" 0 <<EOF
 <section class="hero">
@@ -533,7 +540,7 @@ SVG
     <button type="submit">جستجو</button>
   </form>
   <div class="feature">
-    $(poster_html "$feat_slug" "$feat_fa" "$feat_en" "$feat_year" "$feat_genre" large)
+    $(poster_html "$feat_slug" "$feat_fa" "$feat_en" "$feat_year" "$feat_genre" large "$feat_poster")
     <div>
       <span class="eyebrow">پیشنهاد ویژه</span>
       <h2>$feat_fa</h2>
@@ -827,7 +834,7 @@ server {
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
-    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; script-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: https://image.tmdb.org https://upload.wikimedia.org https://www.dvdsreleasedates.com https://www.cinemaclock.com; style-src 'self'; font-src 'self'; script-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" always;
     $alt
 
     gzip on;
