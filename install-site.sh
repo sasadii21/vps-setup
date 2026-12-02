@@ -805,6 +805,10 @@ server {
     $H2D
     $h3_dir
     server_name $DOMAIN;
+    # The site may listen on a private local port (e.g. 127.0.0.1:8444
+    # behind a stream router on 443). Never leak that port in redirects:
+    # a directory redirect must stay https://$DOMAIN/... with no port.
+    port_in_redirect off;
 
     ssl_certificate     $LIVE/fullchain.pem;
     ssl_certificate_key $LIVE/privkey.pem;
