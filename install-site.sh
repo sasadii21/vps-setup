@@ -2,10 +2,17 @@
 # =============================================================================
 #  install-site.sh  |  Movie & series download site with nginx, TLS 1.3,
 #  HTTP/2, HTTP/3 and X25519MLKEM768
-#  Version 9 (domain management: install, replace, remove, ACME email change;
+#  Version 9.3 (domain management: install, replace, remove, ACME email change;
 #  non-interactive --auto mode; no proxy automation by design)
 # =============================================================================
 set -Eeuo pipefail
+
+# Stylesheet version, appended as ?v= to the <link> in layout(). Bump this
+# on EVERY change to assets/style.css: the nginx config serves /assets/ with
+# "expires 30d", so without a new URL browsers keep the old stylesheet for a
+# month and never see the new rules (this is what hid the posters in v9.2:
+# fresh browsers saw them, returning visitors with a cached stylesheet did not).
+CSS_VER=3
 
 export PATH="/usr/local/bin:$PATH"
 
@@ -204,7 +211,7 @@ $robots
 <meta name="theme-color" content="#1f4d45">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="alternate" type="application/rss+xml" title="$DOMAIN" href="/feed.xml">
-<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/style.css?v=$CSS_VER">
 </head>
 <body>
 <a class="skip" href="#main">رفتن به محتوا</a>
