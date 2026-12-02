@@ -2,7 +2,7 @@
 # =============================================================================
 #  install-site.sh  |  Movie & series download site with nginx, TLS 1.3,
 #  HTTP/2, HTTP/3 and X25519MLKEM768
-#  Version 9.3 (domain management: install, replace, remove, ACME email change;
+#  Version 9.4 (domain management: install, replace, remove, ACME email change;
 #  non-interactive --auto mode; no proxy automation by design)
 # =============================================================================
 set -Eeuo pipefail
@@ -12,7 +12,7 @@ set -Eeuo pipefail
 # "expires 30d", so without a new URL browsers keep the old stylesheet for a
 # month and never see the new rules (this is what hid the posters in v9.2:
 # fresh browsers saw them, returning visitors with a cached stylesheet did not).
-CSS_VER=3
+CSS_VER=4
 
 export PATH="/usr/local/bin:$PATH"
 
@@ -171,11 +171,11 @@ poster_html() {
   local cls="poster poster-$1"
   if [ "${6:-}" = "large" ]; then cls="$cls poster-lg"; fi
   if [ -n "${7:-}" ]; then
-    printf '<span class="%s"><span class="poster-title">%s</span><span class="poster-en">%s · %s</span></span>' \
-      "$cls" "$2" "$3" "$4"
+    printf '<span class="%s" role="img" aria-label="%s"></span>' \
+      "$cls" "$2"
   else
-    printf '<span class="%s"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="6" fill="rgba(255,255,255,.14)"/><circle cx="32" cy="32" r="13" fill="rgba(255,255,255,.22)"/><path d="M28 24l14 8-14 8z" fill="#fff"/><rect x="12" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="12" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/></svg><span class="poster-title">%s</span><span class="poster-en">%s · %s</span></span>' \
-      "$cls" "$2" "$3" "$4"
+    printf '<span class="%s"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="6" fill="rgba(255,255,255,.14)"/><circle cx="32" cy="32" r="13" fill="rgba(255,255,255,.22)"/><path d="M28 24l14 8-14 8z" fill="#fff"/><rect x="12" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="12" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/></svg></span>' \
+      "$cls"
   fi
 }
 
@@ -297,24 +297,24 @@ $(related_cards "$slug" "$genre")
 EOF
 }
 
-# Up to 4 other titles of the same genre (fill with popular titles if needed).
+# Up to 5 other titles of the same genre (fill with popular titles if needed).
 related_cards() {
   local self="$1" genre="$2" n=0 slug rec g
   for rec in "${TITLES[@]}"; do
     IFS='|' read -r slug _ _ _ _ g _ _ _ _ _ <<< "$rec"
     if [ "$slug" != "$self" ] && [ "$g" = "$genre" ]; then
       title_card "$slug"; n=$((n + 1))
-      [ "$n" -ge 4 ] && return 0
+      [ "$n" -ge 5 ] && return 0
     fi
   done
-  if [ "$n" -lt 4 ]; then
+  if [ "$n" -lt 5 ]; then
     while IFS= read -r slug; do
       if [ "$slug" != "$self" ]; then
         rec=$(title_record "$slug"); [ -n "$rec" ] || continue
         IFS='|' read -r _ _ _ _ _ g _ _ _ _ _ <<< "$rec"
         [ "$g" = "$genre" ] && continue
         title_card "$slug"; n=$((n + 1))
-        [ "$n" -ge 4 ] && break
+        [ "$n" -ge 5 ] && break
       fi
     done < <(titles_popular)
   fi
@@ -443,7 +443,7 @@ body{font-family:"Vazirmatn",Tahoma,sans-serif;background:var(--bg);color:var(--
 a{color:inherit;text-decoration:none;transition:color .2s}
 a:hover{color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
-.wrap{width:100%;max-width:1080px;margin-inline:auto;padding-inline:24px}
+.wrap{width:100%;max-width:1280px;margin-inline:auto;padding-inline:24px}
 main{flex:1;padding-bottom:72px}
 .skip{position:absolute;inset-inline-start:-999px;top:0}
 .skip:focus{inset-inline-start:16px;top:12px;background:var(--surface);padding:8px 12px;border-radius:8px;z-index:9}
@@ -451,17 +451,17 @@ main{flex:1;padding-bottom:72px}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-block:14px}
 .brand{font-weight:800;font-size:1.1rem;direction:ltr;display:inline-flex;align-items:center;gap:10px}
 .brand::before{content:"";width:12px;height:12px;border-radius:4px;background:var(--accent)}
-nav{display:flex;gap:18px;font-size:.93rem;color:var(--muted);flex-wrap:wrap}
+nav{display:flex;gap:18px;font-size:.93rem;color:var(--muted);flex-wrap:wrap;flex:1;justify-content:center}
 nav a:hover{color:var(--accent)}
 .search-box{display:flex;gap:8px;margin-top:20px}
 .search-box input{flex:1;padding:11px 16px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:1rem}
 .search-box button{padding:11px 22px;border-radius:999px;border:0;background:var(--brand);color:var(--brand-ink);font-weight:700;font-family:inherit;cursor:pointer}
-.hero{padding-block:56px 32px}
+.hero{padding-block:56px 32px;text-align:center}
 .eyebrow{display:inline-block;font-size:.85rem;color:var(--brand);background:var(--soft);border:1px solid var(--line);padding:2px 14px;border-radius:999px;margin-bottom:18px}
-.hero h1{font-size:clamp(1.9rem,5vw,3rem);font-weight:800;line-height:1.5;max-width:22ch}
-.lead{margin-top:14px;color:var(--muted);max-width:60ch;font-size:1.05rem}
+.hero h1{font-size:clamp(1.9rem,5vw,3rem);font-weight:800;line-height:1.5;max-width:22ch;margin-inline:auto}
+.lead{margin-top:14px;color:var(--muted);max-width:60ch;font-size:1.05rem;margin-inline:auto}
 .lead-sm{color:var(--muted);max-width:70ch}
-.feature{display:grid;grid-template-columns:220px 1fr;gap:28px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow);margin-top:28px}
+.feature{display:grid;grid-template-columns:280px 1fr;align-items:center;gap:28px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow);margin-top:28px}
 .feature h2{font-size:1.4rem;font-weight:800;line-height:1.6}
 .feature .en-title{color:var(--muted);direction:ltr;text-align:right}
 .status{display:inline-flex;gap:10px;align-items:center;margin-top:16px;font-size:.9rem;color:var(--muted);direction:ltr}
@@ -480,12 +480,11 @@ h2{font-size:1.3rem;font-weight:800}
 .chip{padding:6px 16px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:.9rem}
 .chip:hover{border-color:var(--brand);color:var(--brand)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:18px}
+@media (min-width:1100px){.cards{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}}
 .card{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);transition:transform .2s,border-color .2s}
 .card:hover{transform:translateY(-3px);border-color:var(--brand);color:inherit}
 .poster{position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;aspect-ratio:2/3;padding:14px;color:#fff;overflow:hidden}
-.poster svg{position:absolute;top:50%;left:50%;width:64px;height:64px;transform:translate(-50%,-70%);opacity:.85}
-.poster-title{font-weight:800;font-size:1.05rem;line-height:1.6;position:relative}
-.poster-en{font-size:.78rem;opacity:.85;direction:ltr;position:relative}
+.poster svg{position:absolute;top:50%;left:50%;width:64px;height:64px;transform:translate(-50%,-50%);opacity:.85}
 .poster-lg{aspect-ratio:2/3;border-radius:var(--radius);min-height:320px}
 .card-body{display:flex;flex-direction:column;gap:2px;padding:14px 16px}
 .card-body strong{font-size:1rem;line-height:1.7}
@@ -500,7 +499,7 @@ h2{font-size:1.3rem;font-weight:800}
 .checks strong{display:block;font-size:1rem}
 .checks small{color:var(--muted);font-size:.9rem}
 .detail{padding-block:40px 8px}
-.detail-top{display:grid;grid-template-columns:240px 1fr;gap:32px;align-items:start}
+.detail-top{display:grid;grid-template-columns:280px 1fr;gap:32px;align-items:center}
 .detail-info h1{font-size:clamp(1.6rem,4.5vw,2.2rem);line-height:1.6;font-weight:800}
 .en-title{color:var(--muted);direction:ltr;text-align:right;margin-bottom:14px}
 .meta{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 20px;margin-block:18px}
@@ -560,7 +559,7 @@ CSS
       fi
     fi
     if [ -n "$p_img" ]; then
-      printf '.poster-%s{background:linear-gradient(180deg,rgba(0,0,0,0) 55%%,rgba(0,0,0,.6)),url(%s) center/cover no-repeat,linear-gradient(135deg,%s,%s)}\n' \
+      printf '.poster-%s{background:url(%s) center/cover no-repeat,linear-gradient(135deg,%s,%s)}\n' \
         "$p_slug" "$p_img" "$p_c1" "$p_c2" >> "$SITE_ROOT/assets/style.css"
     else
       printf '.poster-%s{background:linear-gradient(135deg,%s,%s)}\n' \
@@ -608,13 +607,13 @@ $(for g in "${GENRES[@]}"; do IFS='|' read -r gs gn <<< "$g"; printf '    <a cla
 <section class="section">
   <div class="sec-head"><h2>جدیدترین‌ها</h2><a href="/new/">همه جدیدترین‌ها</a></div>
   <div class="cards">
-$(for s in $(titles_newest | head -n 8); do title_card "$s"; done)
+$(for s in $(titles_newest | head -n 10); do title_card "$s"; done)
   </div>
 </section>
 <section class="section">
   <div class="sec-head"><h2>محبوب‌ترین‌ها</h2><a href="/popular/">همه محبوب‌ترین‌ها</a></div>
   <div class="cards">
-$(for s in $(titles_popular | head -n 8); do title_card "$s"; done)
+$(for s in $(titles_popular | head -n 10); do title_card "$s"; done)
   </div>
 </section>
 EOF
