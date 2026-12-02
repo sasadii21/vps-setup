@@ -56,10 +56,11 @@ EOF
 
 # ============================ Site content ===================================
 # NOTE: the generated site is a Persian movie/series download site. All
-# posters are real poster art (TMDB / Wikipedia / poster sites), hotlinked
-# as a CSS background layer over a gradient placeholder (shown if an image
-# fails). No media files are downloaded or served. Download buttons lead to
-# per-title download
+# posters are real poster art (TMDB / Wikipedia / poster sites), downloaded
+# at install time into assets/posters/ and referenced from the stylesheet
+# (same-origin, so they load everywhere). If a download fails, the rule falls
+# back to the remote URL; with no image at all the gradient placeholder shows.
+# Download buttons lead to per-title download
 # pages that list qualities; quality pages show file details and the direct
 # link as text only.
 
@@ -154,21 +155,20 @@ titles_popular() {
   done | sort -t'|' -k1,1nr | cut -d'|' -f2
 }
 
-# Real poster art as a CSS background layer over the genre gradient; if the
-# image fails to load, the gradient placeholder still shows. The play icon is
-# only drawn for the placeholder. Args: slug fa-title en-title year genre-slug [large] [poster-url]
+# Poster art: the background lives in assets/style.css as a .poster-<slug>
+# rule (written by write_site). It MUST NOT be an inline style attribute:
+# the strict CSP (style-src 'self') blocks inline styles, so a background set
+# inline never renders at all. The play icon is only drawn when a title has
+# no poster URL. Args: slug fa-title en-title year genre-slug [large] [poster-url]
 poster_html() {
-  local grad c1 c2
-  grad=$(genre_gradient "$5")
-  c1="${grad%%|*}"; c2="${grad##*|}"
-  local cls="poster"
-  if [ "${6:-}" = "large" ]; then cls="poster poster-lg"; fi
+  local cls="poster poster-$1"
+  if [ "${6:-}" = "large" ]; then cls="$cls poster-lg"; fi
   if [ -n "${7:-}" ]; then
-    printf '<span class="%s" style="background:linear-gradient(180deg,rgba(0,0,0,0) 55%%,rgba(0,0,0,.6)),url(%s) center/cover no-repeat,linear-gradient(135deg,%s,%s)"><span class="poster-title">%s</span><span class="poster-en">%s · %s</span></span>' \
-      "$cls" "$7" "$c1" "$c2" "$2" "$3" "$4"
+    printf '<span class="%s"><span class="poster-title">%s</span><span class="poster-en">%s · %s</span></span>' \
+      "$cls" "$2" "$3" "$4"
   else
-    printf '<span class="%s" style="background:linear-gradient(135deg,%s,%s)"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="6" fill="rgba(255,255,255,.14)"/><circle cx="32" cy="32" r="13" fill="rgba(255,255,255,.22)"/><path d="M28 24l14 8-14 8z" fill="#fff"/><rect x="12" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="12" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/></svg><span class="poster-title">%s</span><span class="poster-en">%s · %s</span></span>' \
-      "$cls" "$c1" "$c2" "$2" "$3" "$4"
+    printf '<span class="%s"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="10" width="52" height="44" rx="6" fill="rgba(255,255,255,.14)"/><circle cx="32" cy="32" r="13" fill="rgba(255,255,255,.22)"/><path d="M28 24l14 8-14 8z" fill="#fff"/><rect x="12" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="12" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="16" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/><rect x="46" y="42" width="6" height="6" rx="1" fill="rgba(255,255,255,.5)"/></svg><span class="poster-title">%s</span><span class="poster-en">%s · %s</span></span>' \
+      "$cls" "$2" "$3" "$4"
   fi
 }
 
@@ -519,6 +519,41 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:.88em;background:var(
 @media (max-width:640px){nav{gap:12px;font-size:.88rem}.hero{padding-block:40px 24px}.feature{grid-template-columns:1fr}.detail-top{grid-template-columns:1fr}.poster-lg{max-width:260px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}.card:hover{transform:none}}
 CSS
+
+  # Posters: download each one into assets/posters/ (same-origin, so it loads
+  # for every visitor, including where TMDB/Wikipedia are unreachable) and
+  # append a per-title background rule to the stylesheet. Inline styles are
+  # blocked by the CSP, so the background must live here. A failed download
+  # falls back to the remote poster URL; a title with no URL gets only the
+  # gradient. JPEG is requested explicitly (Accept: image/jpeg) and verified
+  # by magic bytes, so a bad download never ships as a poster.
+  mkdir -p "$SITE_ROOT/assets/posters"
+  local pt p_slug p_genre p_poster p_dest p_grad p_c1 p_c2 p_img
+  for pt in "${TITLES[@]}"; do
+    IFS='|' read -r p_slug _ _ _ _ p_genre _ _ _ _ _ _ p_poster <<< "$pt"
+    p_grad=$(genre_gradient "$p_genre")
+    p_c1="${p_grad%%|*}"; p_c2="${p_grad##*|}"
+    p_img=""
+    if [ -n "$p_poster" ]; then
+      p_dest="$SITE_ROOT/assets/posters/$p_slug.jpg"
+      if curl -fsSL --max-time 30 -H 'Accept: image/jpeg' -o "$p_dest" "$p_poster" 2>/dev/null \
+         && [ "$(stat -c%s "$p_dest" 2>/dev/null || echo 0)" -gt 5000 ] \
+         && [ "$(head -c 2 "$p_dest" | od -An -tx1 | tr -d ' \n')" = "ffd8" ]; then
+        p_img="/assets/posters/$p_slug.jpg"
+      else
+        rm -f "$p_dest"
+        p_img="$p_poster"
+        warn "Poster download failed for $p_slug; using remote URL."
+      fi
+    fi
+    if [ -n "$p_img" ]; then
+      printf '.poster-%s{background:linear-gradient(180deg,rgba(0,0,0,0) 55%%,rgba(0,0,0,.6)),url(%s) center/cover no-repeat,linear-gradient(135deg,%s,%s)}\n' \
+        "$p_slug" "$p_img" "$p_c1" "$p_c2" >> "$SITE_ROOT/assets/style.css"
+    else
+      printf '.poster-%s{background:linear-gradient(135deg,%s,%s)}\n' \
+        "$p_slug" "$p_c1" "$p_c2" >> "$SITE_ROOT/assets/style.css"
+    fi
+  done
 
   cat > "$SITE_ROOT/favicon.svg" <<'SVG'
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1f4d45"/><path d="M32 13l17 6v13c0 10-7 17-17 21-10-4-17-11-17-21V19z" fill="none" stroke="#f0866c" stroke-width="4" stroke-linejoin="round"/><path d="M24 33l6 6 10-11" fill="none" stroke="#faf8f3" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
