@@ -2,7 +2,7 @@
 # =============================================================================
 #  install-site.sh  |  Movie & series download site with nginx, TLS 1.3,
 #  HTTP/2, HTTP/3 and X25519MLKEM768
-#  Version 9.5 (domain management: install, replace, remove, ACME email change;
+#  Version 9.6 (domain management: install, replace, remove, ACME email change;
 #  non-interactive --auto mode; no proxy automation by design)
 # =============================================================================
 set -Eeuo pipefail
@@ -12,7 +12,7 @@ set -Eeuo pipefail
 # "expires 30d", so without a new URL browsers keep the old stylesheet for a
 # month and never see the new rules (this is what hid the posters in v9.2:
 # fresh browsers saw them, returning visitors with a cached stylesheet did not).
-CSS_VER=5
+CSS_VER=6
 
 export PATH="/usr/local/bin:$PATH"
 
@@ -477,7 +477,7 @@ nav a:hover{color:var(--accent)}
 .sec-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:20px;gap:12px}
 h2{font-size:1.3rem;font-weight:800}
 .sec-head a{color:var(--muted);font-size:.95rem}
-.chips{display:flex;gap:10px;flex-wrap:wrap}
+.chips{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .chip{padding:6px 16px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:.9rem}
 .chip:hover{border-color:var(--brand);color:var(--brand)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:18px}
