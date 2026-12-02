@@ -1586,7 +1586,7 @@ systemctl enable --now certbot.timer >/dev/null 2>&1 || true
 if [ "$NO_DRY" -eq 0 ] && [ "$STAGING" -eq 0 ]; then
   info "Testing automatic renewal (dry-run, 120s timeout)"
   # The dry-run used to run without a timeout and could hang forever.
-  if ! timeout 120 certbot renew --cert-name "$DOMAIN" --dry-run >/dev/null 2>&1; then
+  if ! timeout 120 certbot renew --cert-name "$DOMAIN" --dry-run --no-random-sleep-on-renew >/dev/null 2>&1; then
     warn "Renewal dry-run did not succeed (this is only a test; the real certificate is installed). Log: /var/log/letsencrypt/letsencrypt.log"
   fi
 fi
