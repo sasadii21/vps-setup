@@ -2,7 +2,7 @@
 # =============================================================================
 #  install-site.sh  |  Movie & series download site with nginx, TLS 1.3,
 #  HTTP/2, HTTP/3 and X25519MLKEM768
-#  Version 9.4 (domain management: install, replace, remove, ACME email change;
+#  Version 9.5 (domain management: install, replace, remove, ACME email change;
 #  non-interactive --auto mode; no proxy automation by design)
 # =============================================================================
 set -Eeuo pipefail
@@ -12,7 +12,7 @@ set -Eeuo pipefail
 # "expires 30d", so without a new URL browsers keep the old stylesheet for a
 # month and never see the new rules (this is what hid the posters in v9.2:
 # fresh browsers saw them, returning visitors with a cached stylesheet did not).
-CSS_VER=4
+CSS_VER=5
 
 export PATH="/usr/local/bin:$PATH"
 
@@ -449,7 +449,7 @@ main{flex:1;padding-bottom:72px}
 .skip:focus{inset-inline-start:16px;top:12px;background:var(--surface);padding:8px 12px;border-radius:8px;z-index:9}
 .site-header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-block:14px}
-.brand{font-weight:800;font-size:1.1rem;direction:ltr;display:inline-flex;align-items:center;gap:10px}
+.brand{font-weight:800;font-size:1.1rem;direction:ltr;display:inline-flex;align-items:center;gap:10px;justify-self:start}
 .brand::before{content:"";width:12px;height:12px;border-radius:4px;background:var(--accent)}
 nav{display:flex;gap:18px;font-size:.93rem;color:var(--muted);flex-wrap:wrap;flex:1;justify-content:center}
 nav a:hover{color:var(--accent)}
@@ -463,7 +463,8 @@ nav a:hover{color:var(--accent)}
 .lead-sm{color:var(--muted);max-width:70ch}
 .feature{display:grid;grid-template-columns:280px 1fr;align-items:center;gap:28px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow);margin-top:28px}
 .feature h2{font-size:1.4rem;font-weight:800;line-height:1.6}
-.feature .en-title{color:var(--muted);direction:ltr;text-align:right}
+.feature .en-title{color:var(--muted);direction:ltr;text-align:center}
+.feature-info{text-align:center}.feature-info .lead-sm{margin-inline:auto}.feature-info .cta{justify-content:center}
 .status{display:inline-flex;gap:10px;align-items:center;margin-top:16px;font-size:.9rem;color:var(--muted);direction:ltr}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 22%,transparent)}
 .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
@@ -481,6 +482,7 @@ h2{font-size:1.3rem;font-weight:800}
 .chip:hover{border-color:var(--brand);color:var(--brand)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:18px}
 @media (min-width:1100px){.cards{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}}
+@media (min-width:1000px){.bar{display:grid;grid-template-columns:1fr auto 1fr}}
 .card{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);transition:transform .2s,border-color .2s}
 .card:hover{transform:translateY(-3px);border-color:var(--brand);color:inherit}
 .poster{position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;aspect-ratio:2/3;padding:14px;color:#fff;overflow:hidden}
@@ -588,7 +590,7 @@ SVG
   </form>
   <div class="feature">
     $(poster_html "$feat_slug" "$feat_fa" "$feat_en" "$feat_year" "$feat_genre" large "$feat_poster")
-    <div>
+    <div class="feature-info">
       <span class="eyebrow">پیشنهاد ویژه</span>
       <h2>$feat_fa</h2>
       <p class="en-title">$feat_en ($feat_year)</p>
